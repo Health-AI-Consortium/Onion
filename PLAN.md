@@ -10,7 +10,7 @@ The reverse direction comes later.
 - [x] Phase 1: package layout + MNIST example as a plain v6 algorithm (2026-12-01)
 - [x] Phase 2: `OnionExecutor` (in-process) + data shim (2026-12-01)
 - [x] Phase 3: `OnionController` (passthrough) (2026-12-01)
-- [ ] Phase 4: bridge agent + v6 entrypoint + result flattening
+- [x] Phase 4: v6 entrypoint (bridge node runs the Flare job itself) + result flattening (2026-12-03)
 - [ ] Phase 5: Docker run mode in the executor
 - [ ] Phase 6: hierarchical reduce (opt-in decorator)
 - [ ] Phase 7: persistent Flare job across rounds
@@ -111,6 +111,117 @@ Findings to carry into the next phases:
   persistence); `RESULT_KEY` names exist in both `onion.protocol` (`"__onion__"`)
   and `onion.flare.executor` (`"onion_result"`, FLModel meta), which is easy to mix up.
 
+### Status after phase 4 (2026-12-03)
+
+- `onion/v6/entrypoint.py`: `CMD ["python", "-m", "onion.v6.entrypoint"]` replaces
+  `wrap_algorithm()` (the repo's `Dockerfile` uses it).
+  - Regular node / central container: `wrap_algorithm()`, plus flattening: patches
+    `AlgorithmClient.Result.from_task`, so both `wait_for_results` and direct
+    `result.from_task` calls see per-site results.
+  - Bridge node = `ONION_FLARE_STARTUP_KIT` (prod) or `ONION_FLARE_ENV` (`sim` for
+    tests) is set. The entrypoint decodes the node's env vars, turns the task input
+    into an envelope and runs the Flare job script itself, with the image's second
+    venv (`ONION_NVFLARE_PYTHON`, default `/opt/onion-nvf/bin/python`). Settings:
+    `FlareBridge` in `onion/bridge/flare.py` (`ONION_FLARE_N_CLIENTS`,
+    `ONION_FLARE_TIMEOUT`, `ONION_FLARE_USERNAME`, `ONION_FLARE_JOB_SCRIPT`).
+  - What a bridge node forwards: every method **except** `@algorithm_client`
+    functions (vantage6 marks them with `wrapped_in_algorithm_client_decorator`), so
+    a `central` landing on the bridge org still runs there. `ONION_BRIDGE_METHODS`
+    overrides this. `MockClient` applies the same rule.
+  - Envelope `image`: `ONION_IMAGE`, otherwise the `image` claim of the container
+    token (JWT, read without verifying). `package` = `PKG_NAME`.
+- **No bridge agent.** A first version had a separate HTTP service in the nvflare env.
+  Dropped: Flare already queues jobs and reports status/results, and the two things
+  the agent solved are handled otherwise. The dependency clash
+  (`vantage6-algorithm-tools==4.15.3` pins `sqlalchemy==1.4.46`, `nvflare==2.9.1` needs
+  `>=2.0.16`; checked with `uv pip compile`) by a second venv in the image; the
+  credentials question is under "Concerns to review".
+- `deploy/nvflare-env/`: sample `pyproject.toml` (nvflare only) + `install.sh` (uv, or
+  venv + pip) that builds the second venv and installs `onion` into it with
+  `--no-deps`. ~200 MB. The `Dockerfile` runs it. Verified: the full-chain test passes
+  with a venv made by `install.sh` (non-editable `onion`).
+- `onion/flare/job.py`: `--env prod --startup_kit ... [--username ...]` submits to a
+  running deployment through `ProdEnv`; `n_clients` is then the minimum number of
+  sites. `--timeout` is now reachable from the bridge (`ONION_FLARE_TIMEOUT`).
+- `onion/bridge/flare.py`: `run_job_script` (shared by `FlareBridge` and the dev
+  shortcut `run_flare_job`). No `uv sync` per bridge call on a bridge node.
+- `onion/v6/mock.py`: `run_as_node()` runs the entrypoint as a subprocess the way a v6
+  node starts an algorithm (files + base32-encoded env); `node_bridge(env)` makes that
+  a `MockClient` bridge.
+- Renamed the executor's FLModel meta keys to `ENVELOPE_META_KEY` / `RESULT_META_KEY`
+  / `ERROR_META_KEY` (no more clash with `onion.protocol.RESULT_KEY`).
+- Tests: `test.test_bridge` (in CI, no nvflare): the entrypoint on a regular node and on
+  a bridge node with a fake job script (method override, failing job, misconfigured
+  node), `FlareBridge` settings, `should_forward`, flattening.
+  `test.test_mnist_v6_central_flare`: the bridge org is now the real entrypoint as a
+  subprocess running Flare SimEnv (~55 s); needs `.venv-nvf` (or `ONION_NVFLARE_ENV`).
+- Decision: the executor reports algorithm errors in `FLModel.meta` instead of
+  failing the Flare task. This keeps the error text and the other sites' results,
+  but Flare's own `ignore_result_error` / `min_responses` handling doesn't apply.
+  "Continue with N-1 sites" (phase 6 or later) has to be built in Onion.
+- Not a concern, just noted: `test_mnist_flat` accuracies vary a little between runs
+  despite the seed (pre-existing; e.g. 0.69-0.71).
+
+## Concerns to review
+
+To go over once the full setup runs in simulation. Not decided or fixed yet.
+
+### Security
+
+1. **Flare admin kit inside the bridge node's algorithm container.** Any algorithm
+   that runs on the bridge node can read it (it has to be mounted or passed in
+   through the node config). With an admin kit that means full control over the
+   Flare deployment: submit any code to every site, abort or download other jobs.
+   - Mitigation in Flare itself: give the bridge a non-admin user (e.g. role `lead`:
+     submit and manage its own jobs) and have sites refuse "bring your own code"
+     (BYOC) jobs, so they only run pre-installed code (`OnionExecutor` + its
+     allowlist).
+   - Blocker: Flare marks a job as BYOC if an app has **any** `custom/` folder
+     (`DefaultAppValidator`). `OnionRecipe` ships `executor.py` (ScriptRunner) and the
+     envelope file there. Needs: executor referenced as an installed module on the
+     sites, and the envelope sent another way (job config, or `FLModel.meta` from
+     the controller after loading it from somewhere outside `custom/`).
+2. **Sites run any package by default.** `allowed_packages` omitted = anything the
+   envelope names (phase 5 adds an image allowlist for docker mode). A default-deny
+   might be the safer default.
+3. **Error text travels up.** Site errors include the last 20 lines of the algorithm
+   log (`wrap_algorithm` logs tracebacks), which end up in the bridge run's log on
+   the top-level v6 server. Could leak data values from a lower site.
+4. **Passthrough exposes per-site results to the top layer.** The top `central` sees
+   each Flare site's update individually, not an aggregate of the Flare network.
+   Reduce mode (phase 6) is the answer where that matters.
+5. **Unverified token claim.** The envelope's `image` comes from the container token
+   read without verifying it. It's only metadata now; once sites decide which image
+   to run from it (phase 5), the sites' allowlist must be the check, not the claim.
+
+### Deployment
+
+1. **Not run against real infrastructure yet.** `--env prod` (`ProdEnv`) and the
+   entrypoint on a real v6 node are untested. A local Flare POC deployment
+   (`PocEnv`; its `get_result()` removes the workspace unless `clean_up=False`) would
+   cover the prod path.
+2. **vantage6 4 node config, unverified:** how a node passes `ONION_FLARE_*` to
+   algorithm containers (`algorithm_env`?), how the admin kit gets into the container
+   (mounted file? the kit's few files in env vars?), and how the container reaches the
+   Flare server's admin port (network isolation / whitelist). The docs found so far
+   describe vantage6 5 (Kubernetes).
+3. **Every algorithm image carries the nvflare venv** (~200 MB), because vantage6 runs
+   the same image on every node, bridge or not. An Onion base image with both envs
+   would hide this from users (they'd change `FROM` + `CMD` only).
+4. **Flare sites need Onion installed** (the executor imports `onion.flare.site` and
+   `onion.protocol`), a site config (`ONION_SITE_CONFIG`) and, until phase 5, an
+   interpreter with `vantage6-algorithm-tools` and the user's package.
+5. **`pip install onion` pulls torch and kagglehub**: they're core dependencies in
+   `pyproject.toml` but only the MNIST example needs them. Move to an extra.
+6. **One new Flare job (and admin login) per top-level round** (phase 7), and a bridge
+   run blocks its v6 node slot for the whole Flare job.
+7. **Flattening drops the org ↔ result mapping.** A `central` that looks at
+   `organization` ids in results sees the bridge org's sites without one (see "Org ↔
+   site mapping" under Later).
+8. The nvflare version is pinned in two places (`pyproject.toml` group and
+   `deploy/nvflare-env/pyproject.toml`); transitive deps of the image's venv aren't
+   locked.
+
 ## Core idea
 
 The bridge does **not** need to know the central logic. In vantage6, the user's
@@ -133,10 +244,9 @@ what the top layer expects. Two modes:
 User → v6 server → top central (user code, unchanged)
                      └─ task.create(method="local", kwargs) → orgs [A, B, BRIDGE]
                                                                     │
-                    BRIDGE v6 node: onion entrypoint sees ONION_BRIDGE=flare
-                       └─ forwards envelope {image, method, kwargs, mode} to
-                          Onion bridge agent (separate service, own nvflare venv)
-                             └─ submits generic Flare job:
+                    BRIDGE v6 node: onion entrypoint sees ONION_FLARE_STARTUP_KIT
+                       └─ runs the generic Flare job with the image's nvflare venv
+                          (envelope {image, package, method, kwargs, mode}):
                                  server: OnionController (broadcast, collect, passthrough/reduce)
                                  client: OnionExecutor (runs v6 method → FLModel)
 ```
@@ -145,15 +255,14 @@ Three generic pieces, all written once and with no per-application code:
 
 1. **`OnionExecutor` (Flare client script).** Does `flare.receive()`, reads the
    envelope from `FLModel.meta`, runs the v6 function, and sends the result back.
-   - **In-process** (sim/dev): `importlib.import_module(pkg).<method>(**kwargs)`,
-     like `MockAlgorithmClient` does.
-   - **Docker** (prod): run the user's v6 image as a v6 node would (the
+   - **Subprocess** (sim/dev): runs vantage6's `wrap_algorithm()` with the site's
+     interpreter, with the same files and env vars a v6 node sets.
+   - **Docker** (prod, phase 5): run the user's v6 image as a v6 node would (the
      `INPUT_FILE` / `OUTPUT_FILE` / `TOKEN_FILE` env vars and the image's normal
-     `wrap_algorithm()` entrypoint). The image runs unmodified, which is what
-     makes it plug-in.
+     entrypoint). The image runs unmodified, which is what makes it plug-in.
    - **Data shim:** v6 `@data` decorators read database info from env vars set by
-     the node. The executor needs a per-site config that maps database labels to
-     local paths/URIs and sets those env vars.
+     the node. A per-site config maps database labels to local paths/URIs and sets
+     those env vars.
 
 2. **`OnionController` (Flare server workflow).** A custom `ModelController`
    that replaces `FedAvgRecipe`. Broadcasts the envelope, collects results, and
@@ -161,20 +270,17 @@ Three generic pieces, all written once and with no per-application code:
    its output as JSON; it doesn't assume the payload is model weights.
 
 3. **Onion v6 entrypoint, in the user's image.** Replaces `wrap_algorithm()`; the
-   only Dockerfile change is `pip install onion` plus a different `CMD`.
+   Dockerfile changes are `pip install onion`, the nvflare venv and a different `CMD`.
    - On a normal node: behaves exactly like v6.
-   - On a bridge node (env var injected through the node's algorithm env config):
-     forwards the envelope to the bridge agent and returns
+   - On a bridge node (`ONION_FLARE_*`, injected through the node's algorithm env
+     config): runs the envelope as a Flare job and returns
      `{"__onion__": {"results": [...]}}`.
-   - In the central container: patches `AlgorithmClient.wait_for_results` to
-     flatten those envelopes, so the user's result loop sees more entries.
+   - In the central container: patches `AlgorithmClient.Result.from_task` to
+     flatten those results, so the user's result loop sees more entries.
 
-**Why the bridge agent is a separate service:**
-- v4 algorithm containers are network-isolated; reaching the Flare admin port
-  means whitelisting it in the node config anyway.
-- The Flare admin startup kit (credentials) shouldn't live in user images.
-- It removes the v6/nvflare dependency clash (currently worked around with
-  `.venv-nvf` and `uv sync` at runtime).
+**Why there's no separate bridge service:** Flare already submits, queues and
+reports jobs. The bridge node needs nvflare (a second venv in the image, because of
+the dependency clash with vantage6 4) and Flare credentials (see "Concerns to review").
 
 ## Phases
 
@@ -199,9 +305,9 @@ example runs on a flat v6 network and on v6→Flare without edits.**
 The generic job script lives in `onion/flare/` (not `examples/`) and becomes the
 default `job_script` of `onion.bridge.flare.run_flare_job`.
 
-**Phase 4:** bridge agent (SimEnv for dev, Flare API session + job submit for
-prod), bridge-node detection in the entrypoint, result flattening in the central.
-Test: `MockAlgorithmClient` on top, SimEnv below.
+**Phase 4:** bridge-node detection in the entrypoint, which runs the Flare job itself
+(SimEnv for dev, `ProdEnv` + admin startup kit for prod), result flattening in the
+central. Test: `MockAlgorithmClient` on top, SimEnv below.
 
 **Phase 5:** Docker run mode in the executor. Flare sites opt in with an image
 allowlist (this executes arbitrary v6 images); wire in the site data config.
@@ -231,7 +337,7 @@ task/job id.
   function in that direction.
 
 ## What the user ends up changing
-- **Passthrough:** the base image / `CMD` in the Dockerfile. Nothing else.
+- **Passthrough:** the Dockerfile (install Onion and its nvflare venv, `CMD`). Nothing else.
 - **Reduce:** that, plus one decorator on `local`.
-- **Admins:** a bridge flag on the bridge v6 node, a bridge agent with the Flare
-  admin kit, and a data/image config on each Flare site.
+- **Admins:** Flare settings (`ONION_FLARE_*`) and a Flare startup kit on the bridge
+  v6 node, and a data/image config on each Flare site.

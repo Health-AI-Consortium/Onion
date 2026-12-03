@@ -14,7 +14,7 @@ from pathlib import Path
 from nvflare.app_common.abstract.fl_model import FLModel
 from nvflare.app_common.workflows.model_controller import ModelController
 
-from onion.flare.executor import ENVELOPE_KEY, ERROR_KEY, RESULT_KEY
+from onion.flare.executor import ENVELOPE_META_KEY, ERROR_META_KEY, RESULT_META_KEY
 from onion.protocol import Envelope, Mode
 
 TASK_NAME = "onion"
@@ -52,16 +52,16 @@ class OnionController(ModelController):
 
             replies = self.send_model_and_wait(
                 task_name=TASK_NAME,
-                data=FLModel(params={}, meta={ENVELOPE_KEY: envelope.to_dict()}),
+                data=FLModel(params={}, meta={ENVELOPE_META_KEY: envelope.to_dict()}),
                 targets=sites,
                 timeout=self.timeout,
             )
             for reply in sorted(replies, key=lambda r: r.meta.get("client_name", "")):
                 site = reply.meta.get("client_name")
-                if ERROR_KEY in reply.meta:
-                    output["errors"][site] = reply.meta[ERROR_KEY]
-                elif RESULT_KEY in reply.meta:
-                    output["results"].append(reply.meta[RESULT_KEY])
+                if ERROR_META_KEY in reply.meta:
+                    output["errors"][site] = reply.meta[ERROR_META_KEY]
+                elif RESULT_META_KEY in reply.meta:
+                    output["results"].append(reply.meta[RESULT_META_KEY])
                     output["sites"].append(site)
                 else:
                     output["errors"][site] = "no result in reply"

@@ -58,10 +58,11 @@ jobs:
         if: steps.mnist-cache.outputs.cache-hit != 'true'
         run: uv run --with kagglehub python test/test_data/download_MNIST.py
 
-      - name: Protocol, executor and flat vantage6 mock tests
+      - name: Protocol, executor, bridge and flat vantage6 mock tests
         run: |
           uv run python -m test.test_protocol
           uv run python -m test.test_executor
+          uv run python -m test.test_bridge
           uv run python -m test.test_mnist_flat
           uv run python -m test.test_mnist_v6_central_flare --fast
 

@@ -2,13 +2,15 @@
 
     user task ──> examples.mnist.central (top layer, mocked v6)
                     ├─ org 0: examples.mnist.local                  (regular v6 node)
-                    └─ org 1: bridge ──> run_flare_job ──> OnionController (Flare server)
+                    └─ org 1: bridge node (onion.v6.entrypoint) ──> OnionController (Flare server)
                                                              ├─ site-1: OnionExecutor → examples.mnist.local
                                                              └─ site-2: OnionExecutor → examples.mnist.local
 
-The bridge org is mocked (``MockClient(bridges=...)``), standing in for the bridge
-detection of PLAN.md phase 4. The Flare side is fully generic: nothing in it is
-specific to the MNIST example. Passthrough mode: the central sees one result per
+The top layer is mocked v6 (``MockClient``). For its bridge org, the real entrypoint
+runs as a subprocess, set up like a vantage6 bridge node (``onion.v6.mock.node_bridge``):
+it runs the generic Flare job with the nvflare venv (``ONION_NVFLARE_PYTHON``) in the
+Flare simulator (``ONION_FLARE_ENV=sim``). The Flare side is fully generic:
+nothing in it is specific to the MNIST example. Passthrough mode: the central sees one result per
 Flare site, so it averages over 3 "clients". Every top-level round starts one Flare
 job. Each site (and org 0) trains on its own MNIST partition.
 
@@ -23,11 +25,12 @@ import tempfile
 from pathlib import Path
 
 from examples.mnist import local
-from onion.bridge.flare import run_flare_job
 from onion.protocol import Envelope, wrap_results
-from onion.v6.mock import MockClient, mock_datasets
+from onion.v6.mock import MockClient, mock_datasets, node_bridge, run_as_node
 
-PARTITIONS = Path(__file__).resolve().parent / "test_data" / "MNIST" / "partitions"
+ROOT = Path(__file__).resolve().parents[1]
+PARTITIONS = ROOT / "test" / "test_data" / "MNIST" / "partitions"
+NVFLARE_PYTHON = Path(os.environ.get("ONION_NVFLARE_ENV", ROOT / ".venv-nvf")) / "bin" / "python"
 N_FLARE_SITES = 2
 REGULAR_ORG, BRIDGE_ORG = 0, 1
 MAX_SAMPLES = 1000
@@ -66,52 +69,54 @@ def test_fake_passthrough_bridge():
     print("fake passthrough bridge: ok", flush=True)
 
 
-def test_flare_bridge():
-    """Real Flare (SimEnv) below the bridge org, generic Onion job, passthrough."""
-    sites = [f"site-{i + 1}" for i in range(N_FLARE_SITES)]
-    with tempfile.TemporaryDirectory(prefix="onion-test-") as tmp:
-        # per-site data for the Flare sites (partitions 0, 1); org 0 trains on partition 2
-        site_config = Path(tmp) / "sites.json"
-        site_config.write_text(json.dumps({"sites": {
-            site: {"python": sys.executable, "env": {"DATA_PATH": str(PARTITIONS / f"partition_{i}")}}
-            for i, site in enumerate(sites)
-        }}))
-        calls = []
+def bridge_node_env(tmp: Path, sites: list[str]) -> dict:
+    """Env of a bridge node that runs Flare (SimEnv) with per-site MNIST partitions."""
+    site_config = tmp / "sites.json"
+    site_config.write_text(json.dumps({"sites": {
+        site: {"python": sys.executable, "env": {"DATA_PATH": str(PARTITIONS / f"partition_{i}")}}
+        for i, site in enumerate(sites)
+    }}))
+    return {"ONION_FLARE_ENV": "sim", "ONION_FLARE_N_CLIENTS": str(len(sites)),
+            "ONION_NVFLARE_PYTHON": str(NVFLARE_PYTHON), "ONION_SITE_CONFIG": str(site_config)}
 
-        def bridge(envelope: Envelope):
-            calls.append(envelope)
-            return run_flare_job(envelope, N_FLARE_SITES)
 
-        env = {"ONION_SITE_CONFIG": str(site_config), "DATA_PATH": str(PARTITIONS / "partition_2")}
-        old_env = {k: os.environ.get(k) for k in env}
-        os.environ.update(env)
-        try:
-            result = run_central(bridge, num_rounds=2)
-        finally:
-            for k, v in old_env.items():
-                os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+def test_flare_bridge(node_env: dict):
+    """Real Flare (SimEnv) below the bridge node, generic Onion job, passthrough."""
+    calls = []
+    run_bridge_node = node_bridge(node_env)
+
+    def bridge(envelope: Envelope):
+        calls.append(envelope)
+        return run_bridge_node(envelope)
+
+    # org 0 trains on partition 2; the Flare sites on partitions 0, 1 (bridge node's site config)
+    old = os.environ.get("DATA_PATH")
+    os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")
+    try:
+        result = run_central(bridge, num_rounds=2)
+    finally:
+        os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
 
     assert len(calls) == 2, len(calls)  # one Flare job per top-level round
     assert result["sample_size"] == (1 + N_FLARE_SITES) * MAX_SAMPLES, result["sample_size"]
     final = result["metrics"]["round 1"]
     accs = [m["test_accuracy"] for m in final.values()]
     assert len(accs) == 1 + N_FLARE_SITES and len(set(accs)) == len(accs), final  # 3 different datasets
-    print(f"v6 central -> flare: final round metrics {final}", flush=True)
+    print(f"v6 central -> bridge node -> flare: final round metrics {final}", flush=True)
 
 
-def test_bridge_error():
-    """A failing algorithm on the Flare sites surfaces as an error at the bridge."""
-    try:
-        run_flare_job(Envelope(method="nope", package="examples.echo"), N_FLARE_SITES)
-    except RuntimeError as e:
-        assert "site-1" in str(e) and "nope" in str(e), e
-        print("bridge error reported: ok", flush=True)
-        return
-    raise AssertionError("expected RuntimeError")
+def test_bridge_error(node_env: dict):
+    """A failing algorithm on the Flare sites fails the bridge node's run, with the reason."""
+    run = run_as_node("examples.echo", {"method": "nope"}, {**node_env, "ONION_BRIDGE_METHODS": "nope"})
+    assert run.returncode != 0 and run.output is None, run.returncode
+    assert "site-1" in run.log and "nope" in run.log, run.log
+    print("bridge error reported: ok", flush=True)
 
 
 if __name__ == "__main__":
     test_fake_passthrough_bridge()
     if "--fast" not in sys.argv:
-        test_flare_bridge()
-        test_bridge_error()
+        with tempfile.TemporaryDirectory(prefix="onion-test-") as tmp:
+            node_env = bridge_node_env(Path(tmp), [f"site-{i + 1}" for i in range(N_FLARE_SITES)])
+            test_flare_bridge(node_env)
+            test_bridge_error(node_env)

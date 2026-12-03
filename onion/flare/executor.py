@@ -12,7 +12,7 @@ interpreter that has vantage6 installed (the nvflare env can't), and is the same
 interface the docker mode (PLAN.md, phase 5) will use with ``docker run``.
 
 Use as a Flare ``ScriptRunner`` script: ``python -m onion.flare.executor`` (or the
-path of this file). Nothing in this moule imports nvflare at import time, so
+path of this file). Nothing in this module imports nvflare at import time, so
 :func:`run_envelope` can be used and tested without Flare.
 """
 from __future__ import annotations
@@ -29,10 +29,11 @@ from typing import Any
 from onion.flare.site import Database, SiteConfig, load_site_config
 from onion.protocol import Envelope
 
-# FLModel.meta keys
-ENVELOPE_KEY = "onion_envelope"
-RESULT_KEY = "onion_result"
-ERROR_KEY = "onion_error"
+# FLModel.meta keys (not to be confused with onion.protocol.RESULT_KEY, which wraps
+# a bridge's results for the layer above)
+ENVELOPE_META_KEY = "onion_envelope"
+RESULT_META_KEY = "onion_result"
+ERROR_META_KEY = "onion_error"
 
 WRAP_COMMAND = "from vantage6.algorithm.tools.wrap import wrap_algorithm; wrap_algorithm()"
 
@@ -122,10 +123,10 @@ def main() -> None:
         try:
             if site_error:
                 raise RuntimeError(site_error)
-            envelope = Envelope.from_dict(task.meta[ENVELOPE_KEY])
-            meta[RESULT_KEY] = run_envelope(envelope, site)
+            envelope = Envelope.from_dict(task.meta[ENVELOPE_META_KEY])
+            meta[RESULT_META_KEY] = run_envelope(envelope, site)
         except Exception as e:  # report to the server instead of crashing the site
-            meta[ERROR_KEY] = f"{type(e).__name__}: {e}"
+            meta[ERROR_META_KEY] = f"{type(e).__name__}: {e}"
         flare.send(flare.FLModel(params={}, meta=meta))
 
 

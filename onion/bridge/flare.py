@@ -12,7 +12,12 @@ The default is the generic :mod:`onion.flare.job` (OnionController + OnionExecut
 which returns one result per site (passthrough). A custom job script can be passed
 instead, e.g. ``examples/mnist/flare/bridge_job.py`` (a hand-written FedAvg app).
 
-Dev/sim only: in production this moves to a separate bridge agent (PLAN.md, phase 4).
+Two ways to run it:
+
+- :class:`FlareBridge`: what a bridge node does (:mod:`onion.v6.entrypoint`). Runs the
+  job script with the nvflare venv that is part of the algorithm image (see
+  ``deploy/nvflare-env/``), configured through ``ONION_FLARE_*`` env vars.
+- :func:`run_flare_job`: dev shortcut from the repo, using ``.venv-nvf`` through ``uv``.
 """
 from __future__ import annotations
 
@@ -22,12 +27,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from typing import Any, Callable
+
 from onion.protocol import Envelope
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]  # directory containing pyproject.toml
 DEFAULT_NVFLARE_ENV = Path(os.environ.get("ONION_NVFLARE_ENV", PROJECT_DIR / ".venv-nvf"))
 # path, not import: this module runs in the vantage6 env, the job script in the nvflare env
 DEFAULT_JOB_SCRIPT = Path(__file__).resolve().parents[1] / "flare" / "job.py"
+# where deploy/nvflare-env/install.sh puts the nvflare venv in an algorithm image
+DEFAULT_IMAGE_NVFLARE_PYTHON = "/opt/onion-nvf/bin/python"
 
 
 def _nvflare_env(venv: Path) -> dict:
@@ -45,17 +54,19 @@ def sync_nvflare_env(venv: Path = DEFAULT_NVFLARE_ENV) -> None:
     )
 
 
-def run_flare_job(envelope: Envelope, n_clients: int, job_script: str | Path = DEFAULT_JOB_SCRIPT,
-                  venv: Path = DEFAULT_NVFLARE_ENV, sync: bool = True) -> dict:
-    """Run ``envelope`` on a Flare network of ``n_clients`` sites and return the job's result."""
+def run_job_script(envelope: Envelope, n_clients: int, python: list[str],
+                   job_script: str | Path = DEFAULT_JOB_SCRIPT, extra_args: list[str] | None = None,
+                   env: dict | None = None, cwd: str | Path | None = None) -> dict:
+    """Run a job script (see the contract above) with ``python`` and return its result.
+
+    ``python`` is the command prefix that runs a Python file in the nvflare env, e.g.
+    ``[sys.executable]`` when already in it. Raises ``RuntimeError`` if the script fails.
+    """
     if n_clients < 1:
         raise ValueError("n_clients must be at least 1")
     job_script = Path(job_script).resolve()
     if not job_script.is_file():
         raise FileNotFoundError(job_script)
-
-    if sync:
-        sync_nvflare_env(venv)
 
     with tempfile.TemporaryDirectory(prefix="onion-bridge-") as tmp:
         envelope_path = Path(tmp) / "envelope.json"
@@ -63,14 +74,12 @@ def run_flare_job(envelope: Envelope, n_clients: int, job_script: str | Path = D
         envelope.dump(envelope_path)
 
         proc = subprocess.run(
-            [
-                "uv", "run", "--frozen", "--no-sync",
-                "python", str(job_script),
-                "--envelope", str(envelope_path),
-                "--n_clients", str(n_clients),
-                "--output", str(output_path),
-            ],
-            cwd=PROJECT_DIR, env=_nvflare_env(venv),
+            [*python, str(job_script),
+             "--envelope", str(envelope_path),
+             "--n_clients", str(n_clients),
+             "--output", str(output_path),
+             *(extra_args or [])],
+            cwd=cwd, env=env,
         )
         output = json.loads(output_path.read_text()) if output_path.exists() else None
         if proc.returncode != 0:
@@ -80,3 +89,78 @@ def run_flare_job(envelope: Envelope, n_clients: int, job_script: str | Path = D
         if output is None:
             raise RuntimeError(f"Flare job script {job_script} did not write {output_path}")
         return output
+
+
+def run_flare_job(envelope: Envelope, n_clients: int, job_script: str | Path = DEFAULT_JOB_SCRIPT,
+                  venv: Path = DEFAULT_NVFLARE_ENV, sync: bool = True) -> dict:
+    """Run ``envelope`` on a Flare network of ``n_clients`` sites and return the job's result.
+
+    Dev shortcut that runs the job script directly from the vantage6 env (via ``uv`` in
+    the nvflare venv). On a bridge node, :class:`FlareBridge` runs the same job
+    scripts with the image's nvflare venv.
+    """
+    if sync:
+        sync_nvflare_env(venv)
+    return run_job_script(envelope, n_clients, python=["uv", "run", "--frozen", "--no-sync", "python"],
+                          job_script=job_script, env=_nvflare_env(venv), cwd=PROJECT_DIR)
+
+
+class FlareBridge:
+    """Runs envelopes on a Flare network from a bridge node. Settings (env vars):
+
+    - ``ONION_FLARE_STARTUP_KIT``: Flare admin startup kit; submits to that deployment
+      (``--env prod``). Optional ``ONION_FLARE_USERNAME``.
+    - ``ONION_FLARE_ENV``: ``prod`` (default if a startup kit is set) or ``sim`` (Flare
+      simulator inside the bridge container; dev/tests).
+    - ``ONION_FLARE_N_CLIENTS``: number of simulated sites (sim, required), or the
+      minimum number of sites (prod, default 1).
+    - ``ONION_FLARE_TIMEOUT``: seconds the job waits for the sites (default: forever).
+    - ``ONION_NVFLARE_PYTHON``: interpreter of the nvflare venv
+      (default ``/opt/onion-nvf/bin/python``).
+    - ``ONION_FLARE_JOB_SCRIPT``: a custom job script (default :mod:`onion.flare.job`);
+      it only gets the contract's arguments.
+
+    A node is a Flare bridge node if ``ONION_FLARE_STARTUP_KIT`` or ``ONION_FLARE_ENV``
+    is set (:meth:`configured`).
+    """
+
+    def __init__(self, getenv: Callable[[str], str | None] = os.environ.get):
+        self.startup_kit = getenv("ONION_FLARE_STARTUP_KIT")
+        self.username = getenv("ONION_FLARE_USERNAME")
+        self.env = getenv("ONION_FLARE_ENV") or ("prod" if self.startup_kit else None)
+        n_clients = getenv("ONION_FLARE_N_CLIENTS")
+        timeout = getenv("ONION_FLARE_TIMEOUT")
+        self.python = getenv("ONION_NVFLARE_PYTHON") or DEFAULT_IMAGE_NVFLARE_PYTHON
+        self.job_script = getenv("ONION_FLARE_JOB_SCRIPT")
+
+        if self.env not in (None, "sim", "prod"):
+            raise ValueError(f"ONION_FLARE_ENV must be 'sim' or 'prod', not {self.env!r}")
+        if self.env == "prod" and not self.startup_kit:
+            raise ValueError("ONION_FLARE_ENV=prod needs ONION_FLARE_STARTUP_KIT")
+        if self.env == "sim" and not n_clients:
+            raise ValueError("ONION_FLARE_ENV=sim needs ONION_FLARE_N_CLIENTS")
+        self.n_clients = int(n_clients) if n_clients else 1
+        self.timeout = int(timeout) if timeout else 0
+
+    @property
+    def configured(self) -> bool:
+        return self.env is not None
+
+    def job_args(self) -> list[str]:
+        """Options for the default job script (not part of the job script contract)."""
+        if self.job_script:
+            return []
+        args = ["--env", self.env, "--timeout", str(self.timeout)]
+        if self.startup_kit:
+            args += ["--startup_kit", self.startup_kit]
+        if self.username:
+            args += ["--username", self.username]
+        return args
+
+    def run(self, envelope: Envelope, env: dict | None = None) -> Any:
+        """Run ``envelope`` on the Flare network and return the job script's (bridge) result."""
+        if not self.configured:
+            raise RuntimeError("not a Flare bridge node (set ONION_FLARE_STARTUP_KIT or ONION_FLARE_ENV)")
+        return run_job_script(envelope, self.n_clients, python=[self.python],
+                              job_script=self.job_script or DEFAULT_JOB_SCRIPT,
+                              extra_args=self.job_args(), env=env)

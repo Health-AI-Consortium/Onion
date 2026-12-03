@@ -6,3 +6,7 @@ test/test_data/MNIST/
 test/API_keys*.txt
 credentials.py
 .venv-nvf/
+*.egg-info/
+
+# setuptools build output (e.g. from deploy/nvflare-env/install.sh)
+build/

@@ -2,15 +2,65 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 import pandas as pd
 from vantage6.algorithm.tools.mock_client import MockAlgorithmClient
 
+from onion.flare.executor import encode_env_value
 from onion.protocol import Envelope, flatten_results
+from onion.v6.entrypoint import should_forward
 
 # runs an envelope on the network below a bridge org and returns that org's result
 Bridge = Callable[[Envelope], Any]
+
+
+@dataclass
+class NodeRun:
+    returncode: int
+    output: Any  # the run's result (None if no output file was written)
+    log: str
+
+
+def run_as_node(package: str, input_: dict, node_env: dict[str, str] | None = None,
+                token: str = "", python: str = sys.executable) -> NodeRun:
+    """Run ``python -m onion.v6.entrypoint`` the way a vantage6 node starts an algorithm.
+
+    Input/output/token files, ``node_env`` and the file locations are base32-encoded like
+    a node encodes them; ``PKG_NAME`` is plain (it comes from the image's Dockerfile).
+    """
+    with tempfile.TemporaryDirectory(prefix="onion-node-") as tmp:
+        tmp = Path(tmp)
+        (tmp / "input.json").write_text(json.dumps(input_))
+        (tmp / "token").write_text(token)
+        output = tmp / "output.json"
+        encoded = {"INPUT_FILE": str(tmp / "input.json"), "OUTPUT_FILE": str(output),
+                   "TOKEN_FILE": str(tmp / "token"), **(node_env or {})}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ONION_")}
+        env.update({k: encode_env_value(v) for k, v in encoded.items()})
+        env["PKG_NAME"] = package
+        proc = subprocess.run([python, "-m", "onion.v6.entrypoint"], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        result = json.loads(output.read_text()) if output.exists() else None
+    return NodeRun(proc.returncode, result, proc.stdout)
+
+
+def node_bridge(node_env: dict[str, str]) -> Bridge:
+    """A :data:`Bridge` that runs the entrypoint as a bridge node configured with ``node_env``."""
+    def bridge(envelope: Envelope) -> Any:
+        run = run_as_node(envelope.package, envelope.to_v6_input(), node_env)
+        sys.stderr.write(run.log)
+        if run.returncode != 0:
+            tail = "\n".join(run.log.splitlines()[-20:])
+            raise RuntimeError(f"bridge node failed (exit code {run.returncode}):\n{tail}")
+        return run.output
+    return bridge
 
 
 def mock_datasets(num_clients: int) -> list:
@@ -29,9 +79,11 @@ class MockClient(MockAlgorithmClient):
       :func:`onion.bridge.v6.run_on_v6`).
     - ``bridges`` maps organisation ids to a :data:`Bridge`. Tasks for those orgs don't
       run the method locally; the task input is turned into an :class:`Envelope` and
-      handed to the bridge, as a bridge node will do (PLAN.md, phase 4).
+      handed to the bridge, as :mod:`onion.v6.entrypoint` does on a bridge node (same
+      rule: ``@algorithm_client`` methods still run on the org itself). Use
+      :func:`node_bridge` to run the real entrypoint as a bridge node.
     - ``wait_for_results`` flattens wrapped bridge results (passthrough mode), as the
-      Onion entrypoint will do in the central container.
+      entrypoint does in the central container.
     """
 
     def __init__(self, *args, bridges: dict[int, Bridge] | None = None, **kwargs):
@@ -45,6 +97,8 @@ class MockClient(MockAlgorithmClient):
         def create(self, input_: dict, organizations: list, collaboration: int = None,
                    image: str = None, name: str = "mock", description: str = "mock", **_ignored):
             bridges = self.parent.bridges
+            if not should_forward(self.parent.module_name, input_["method"]):
+                bridges = {}
             regular = [org for org in organizations if org not in bridges]
             bridged = [org for org in organizations if org in bridges]
 
