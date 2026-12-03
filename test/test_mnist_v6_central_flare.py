@@ -15,6 +15,8 @@ Flare site, so it averages over 3 "clients". Every top-level round starts one Fl
 job. Each site (and org 0) trains on its own MNIST partition.
 
 Run from the repo root: python -m test.test_mnist_v6_central_flare
+(add --docker to have the Flare sites run the unmodified v6 image ``onion-mnist:dev``
+with ``docker run``, as in production; builds the image first)
 (add --fast to only run the in-process fake bridge: a few seconds, no Flare and no
 MNIST partitions needed)
 """
@@ -69,15 +71,28 @@ def test_fake_passthrough_bridge():
     print("fake passthrough bridge: ok", flush=True)
 
 
-def bridge_node_env(tmp: Path, sites: list[str]) -> dict:
+MNIST_IMAGE = "onion-mnist:dev"
+
+
+def site_config(i: int, docker: bool) -> dict:
+    """Flare site i trains on MNIST partition i."""
+    partition = str(PARTITIONS / f"partition_{i}")
+    if docker:
+        return {"runner": "docker", "allowed_images": ["onion-mnist:*"], "docker": {"pull": "never"},
+                "mounts": {partition: "/mnt/mnist"}, "env": {"DATA_PATH": "/mnt/mnist"}}
+    return {"python": sys.executable, "env": {"DATA_PATH": partition}}
+
+
+def bridge_node_env(tmp: Path, sites: list[str], docker: bool = False) -> dict:
     """Env of a bridge node that runs Flare (SimEnv) with per-site MNIST partitions."""
-    site_config = tmp / "sites.json"
-    site_config.write_text(json.dumps({"sites": {
-        site: {"python": sys.executable, "env": {"DATA_PATH": str(PARTITIONS / f"partition_{i}")}}
-        for i, site in enumerate(sites)
-    }}))
-    return {"ONION_FLARE_ENV": "sim", "ONION_FLARE_N_CLIENTS": str(len(sites)),
-            "ONION_NVFLARE_PYTHON": str(NVFLARE_PYTHON), "ONION_SITE_CONFIG": str(site_config)}
+    path = tmp / "sites.json"
+    path.write_text(json.dumps({"sites": {site: site_config(i, docker) for i, site in enumerate(sites)}}))
+    env = {"ONION_FLARE_ENV": "sim", "ONION_FLARE_N_CLIENTS": str(len(sites)),
+           "ONION_NVFLARE_PYTHON": str(NVFLARE_PYTHON), "ONION_SITE_CONFIG": str(path)}
+    if docker:
+        # on a real node the image comes from the container token; MockClient has none
+        env["ONION_IMAGE"] = MNIST_IMAGE
+    return env
 
 
 def test_flare_bridge(node_env: dict):
@@ -116,7 +131,12 @@ def test_bridge_error(node_env: dict):
 if __name__ == "__main__":
     test_fake_passthrough_bridge()
     if "--fast" not in sys.argv:
+        docker = "--docker" in sys.argv
+        if docker:
+            from test.test_docker_executor import build_images
+            build_images()
         with tempfile.TemporaryDirectory(prefix="onion-test-") as tmp:
-            node_env = bridge_node_env(Path(tmp), [f"site-{i + 1}" for i in range(N_FLARE_SITES)])
+            node_env = bridge_node_env(Path(tmp), [f"site-{i + 1}" for i in range(N_FLARE_SITES)], docker)
             test_flare_bridge(node_env)
-            test_bridge_error(node_env)
+            if not docker:
+                test_bridge_error(node_env)

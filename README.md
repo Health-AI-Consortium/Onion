@@ -63,8 +63,9 @@ NVIDIA FLARE**:
   kit), using a second venv in the image that has nvflare (`deploy/nvflare-env/`). In
   the central container it flattens bridge results.
 - `onion.flare`: the generic Flare side, with nothing application-specific in it.
-  `OnionExecutor` runs any v6 algorithm on a Flare site, with per-site data configured
-  like a v6 node's databases. `OnionController` sends an envelope to all sites and
+  `OnionExecutor` runs any v6 algorithm on a Flare site: the unmodified v6 image with
+  `docker run` (sites allowlist images), or a local package in dev. Per-site data is
+  configured like a v6 node's databases. `OnionController` sends an envelope to all sites and
   collects one result per site (passthrough), which the top-level `central` sees as
   extra organisations.
 - `onion.bridge.v6`: forwards an envelope to a lower vantage6 network.
@@ -98,8 +99,8 @@ its own sub-network underneath).
 | `deploy/nvflare-env/` | The image's second (nvflare) venv: sample `pyproject.toml` and `install.sh` (used by the `Dockerfile`). |
 | `onion/bridge/v6.py` | v6 → v6 bridge: forwards an envelope to a lower vantage6 server. |
 | `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, optional bridge orgs, and flattening of passthrough bridge results. |
-| `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does (`wrap_algorithm()` in a subprocess). |
-| `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`): interpreter, allowed packages, databases, extra env. |
+| `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
+| `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`): runner (docker or python), allowed images/packages, databases, mounts, extra env. |
 | `onion/flare/controller.py` | `OnionController`: Flare server workflow that sends an envelope to all sites and collects one result per site (passthrough). |
 | `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor, envelope shipped with the job). |
 | `onion/flare/job.py` | Default bridge job script: runs `OnionRecipe` in the simulator or on a deployment (`--env prod`), returns a passthrough bridge result. |
@@ -172,9 +173,10 @@ Run from the repository root:
 uv run python -m test.test_protocol       # envelope format, no platforms needed
 uv run python -m test.test_executor       # OnionExecutor without Flare
 uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake job script), flattening
+uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
 uv run python -m test.test_mnist_flat     # example on a flat mocked vantage6 network
 uv run python -m test.test_mnist_v6_flare # example's `local` through the v6 -> Flare bridge (SimEnv)
-uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v6 local + bridge node -> Flare (SimEnv)
+uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v6 local + bridge node -> Flare (SimEnv); add --docker for docker on the sites
 .venv-nvf/bin/python -m test.test_flare_job  # generic Flare job (OnionController + OnionExecutor) in the simulator
 ```
 

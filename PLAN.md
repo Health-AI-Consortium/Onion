@@ -11,7 +11,7 @@ The reverse direction comes later.
 - [x] Phase 2: `OnionExecutor` (in-process) + data shim (2026-12-01)
 - [x] Phase 3: `OnionController` (passthrough) (2026-12-01)
 - [x] Phase 4: v6 entrypoint (bridge node runs the Flare job itself) + result flattening (2026-12-03)
-- [ ] Phase 5: Docker run mode in the executor
+- [x] Phase 5: Docker run mode in the executor (2026-12-03)
 - [ ] Phase 6: hierarchical reduce (opt-in decorator)
 - [ ] Phase 7: persistent Flare job across rounds
 
@@ -162,6 +162,30 @@ Findings to carry into the next phases:
 - Not a concern, just noted: `test_mnist_flat` accuracies vary a little between runs
   despite the seed (pre-existing; e.g. 0.69-0.71).
 
+### Status after phase 5 (2026-12-03)
+
+- `OnionExecutor` has two runners, chosen per site (`runner` in the site config):
+  - `docker` (production): `docker run --rm` of the envelope's image, **unmodified**,
+    with the image's own entrypoint (`wrap_algorithm()` or the Onion entrypoint,
+    which acts as a regular node there). Same interface as a v6 node: run files
+    mounted at `/mnt/onion` (`INPUT_FILE`/`OUTPUT_FILE`/`TOKEN_FILE`), env vars
+    base32-encoded and passed through an `--env-file` (not the command line).
+  - `python` (dev/sim, the default): the subprocess runner from phase 2.
+- Site config additions (`onion/flare/site.py`): `allowed_images` (fnmatch
+  patterns; **required** for the docker runner, `["*"]` to allow any), `mounts`
+  (host → container, read-only), `docker` (`network`, default `none`; `pull`,
+  default `missing`; extra `args`, e.g. GPUs).
+- Data: file databases (a URI that is an existing host path) are mounted read-only at
+  `/mnt/data/<label>/<name>` and their URI rewritten; other URIs pass through.
+  `env` values are container-side (e.g. `DATA_PATH=/mnt/mnist` + a mount).
+- The run dir is `0o733` so images running as a non-root user can write their output.
+- Tests: `test.test_docker_executor` (needs docker; builds `onion-echo:dev` and
+  `onion-mnist:dev` from the repo's Dockerfile, ~35 s cached): env encoding, mounts,
+  `@data` with a mounted csv, MNIST `local`, allowlist, `--network none`, errors.
+  `test.test_mnist_v6_central_flare --docker` (~75 s): the full chain with both Flare
+  sites running `onion-mnist:dev` in docker; same metrics as the python runner. Not
+  in CI (image builds).
+
 ## Concerns to review
 
 To go over once the full setup runs in simulation. Not decided or fixed yet.
@@ -181,9 +205,12 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
      envelope file there. Needs: executor referenced as an installed module on the
      sites, and the envelope sent another way (job config, or `FLModel.meta` from
      the controller after loading it from somewhere outside `custom/`).
-2. **Sites run any package by default.** `allowed_packages` omitted = anything the
-   envelope names (phase 5 adds an image allowlist for docker mode). A default-deny
-   might be the safer default.
+2. **Allowlists.** The docker runner is default-deny (`allowed_images` required).
+   The python runner (dev) still runs any package when `allowed_packages` is
+   omitted. Image patterns use `fnmatch`, where `*` also matches `/` and `.`:
+   `registry.org/onion/*` allows sub-repositories, and `registry.org*` would match
+   `registry.org.evil.com/...`. Tags are mutable: a site that wants to pin code
+   should allow digests (`image@sha256:...`).
 3. **Error text travels up.** Site errors include the last 20 lines of the algorithm
    log (`wrap_algorithm` logs tracebacks), which end up in the bridge run's log on
    the top-level v6 server. Could leak data values from a lower site.
@@ -191,8 +218,18 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
    each Flare site's update individually, not an aggregate of the Flare network.
    Reduce mode (phase 6) is the answer where that matters.
 5. **Unverified token claim.** The envelope's `image` comes from the container token
-   read without verifying it. It's only metadata now; once sites decide which image
-   to run from it (phase 5), the sites' allowlist must be the check, not the claim.
+   read without verifying it. Since phase 5 the sites run that image; the sites'
+   `allowed_images` is the check, not the claim.
+6. **Docker access on Flare clients.** The Flare client process needs to run
+   `docker`, which is root-equivalent on that host. Rootless docker or podman would
+   limit this; not tried.
+7. **Container limits.** No CPU/memory/time limits on algorithm containers by
+   default (sites can add them through `docker.args`, except a time limit). A
+   container that hangs blocks the Flare job until its timeout, and isn't killed
+   when a Flare job is aborted.
+8. **Run dir permissions.** `0o733` lets other local users on the Flare client
+   write into the run dir, and read `input.json` (model weights, arguments) if they
+   guess the random directory name.
 
 ### Deployment
 
@@ -205,12 +242,17 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
    (mounted file? the kit's few files in env vars?), and how the container reaches the
    Flare server's admin port (network isolation / whitelist). The docs found so far
    describe vantage6 5 (Kubernetes).
+   Also unverified: whether a digest reference the user submits (`repo@sha256:...`)
+   reaches the envelope unchanged through the container token's `image` claim. Sites
+   that allowlist by digest depend on it (exact string match, see Security 2);
+   `ONION_IMAGE` on the bridge node is the fallback.
 3. **Every algorithm image carries the nvflare venv** (~200 MB), because vantage6 runs
    the same image on every node, bridge or not. An Onion base image with both envs
    would hide this from users (they'd change `FROM` + `CMD` only).
 4. **Flare sites need Onion installed** (the executor imports `onion.flare.site` and
-   `onion.protocol`), a site config (`ONION_SITE_CONFIG`) and, until phase 5, an
-   interpreter with `vantage6-algorithm-tools` and the user's package.
+   `onion.protocol`), a site config (`ONION_SITE_CONFIG`), docker, and access to the
+   registry the images come from (`docker login` on the site; private registries
+   are not handled by Onion).
 5. **`pip install onion` pulls torch and kagglehub**: they're core dependencies in
    `pyproject.toml` but only the MNIST example needs them. Move to an extra.
 6. **One new Flare job (and admin login) per top-level round** (phase 7), and a bridge
@@ -218,7 +260,10 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
 7. **Flattening drops the org ↔ result mapping.** A `central` that looks at
    `organization` ids in results sees the bridge org's sites without one (see "Org ↔
    site mapping" under Later).
-8. The nvflare version is pinned in two places (`pyproject.toml` group and
+8. **Docker on the Flare simulator only so far.** In `SimEnv` all sites run on one
+   host and share its docker daemon and image cache; on real sites each pulls the
+   image itself (`docker.pull`).
+9. The nvflare version is pinned in two places (`pyproject.toml` group and
    `deploy/nvflare-env/pyproject.toml`); transitive deps of the image's venv aren't
    locked.
 
