@@ -15,7 +15,7 @@ from vantage6.algorithm.tools.mock_client import MockAlgorithmClient
 
 from onion.flare.executor import encode_env_value
 from onion.protocol import Envelope, flatten_results
-from onion.v6.entrypoint import should_forward
+from onion.v6.entrypoint import make_envelope, should_forward
 
 # runs an envelope on the network below a bridge org and returns that org's result
 Bridge = Callable[[Envelope], Any]
@@ -110,7 +110,7 @@ class MockClient(MockAlgorithmClient):
                 self.parent.tasks.append(task)
 
             for org in bridged:
-                envelope = Envelope.from_v6_input(input_, image=image, package=self.parent.module_name)
+                envelope = make_envelope(input_, self.parent.module_name, image)
                 result = bridges[org](envelope)
                 self.last_result_id += 1
                 self.parent.results.append({

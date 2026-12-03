@@ -14,6 +14,10 @@ nothing in it is specific to the MNIST example. Passthrough mode: the central se
 Flare site, so it averages over 3 "clients". Every top-level round starts one Flare
 job. Each site (and org 0) trains on its own MNIST partition.
 
+Reduce mode (``examples.mnist_reduce``, whose ``local`` is ``@onion.reducible``): the
+Flare network runs 2 sub-rounds of FedAvg on its own server and returns one model, so
+the central sees 2 "clients": org 0 and the whole Flare network.
+
 Run from the repo root: python -m test.test_mnist_v6_central_flare
 (add --docker to have the Flare sites run the unmodified v6 image ``onion-mnist:dev``
 with ``docker run``, as in production; builds the image first)
@@ -27,7 +31,8 @@ import tempfile
 from pathlib import Path
 
 from examples.mnist import local
-from onion.protocol import Envelope, wrap_results
+from onion.protocol import Envelope, Mode, wrap_results
+from onion.reduce import run_sub_rounds
 from onion.v6.mock import MockClient, mock_datasets, node_bridge, run_as_node
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +43,7 @@ REGULAR_ORG, BRIDGE_ORG = 0, 1
 MAX_SAMPLES = 1000
 
 
-def run_central(bridge, num_rounds: int) -> dict:
+def run_central(bridge, num_rounds: int, package: str = "examples.mnist") -> dict:
     config = {
         "num_rounds": num_rounds,
         "participating_orgs": [REGULAR_ORG, BRIDGE_ORG],
@@ -46,7 +51,7 @@ def run_central(bridge, num_rounds: int) -> dict:
         "max_samples": MAX_SAMPLES,  # keep it quick
         "sub_rounds": 1,  # Flare rounds per top-level round
     }
-    client = MockClient(mock_datasets(2), "examples.mnist", bridges={BRIDGE_ORG: bridge})
+    client = MockClient(mock_datasets(2), package, bridges={BRIDGE_ORG: bridge})
     task = client.task.create(input_={"method": "central", "kwargs": {"config": config}},
                               organizations=[REGULAR_ORG])
     (result,) = client.wait_for_results(task.get("id"))
@@ -69,6 +74,25 @@ def test_fake_passthrough_bridge():
     assert result["sample_size"] == (1 + N_FLARE_SITES) * MAX_SAMPLES, result["sample_size"]
     assert len(result["metrics"]["round 1"]) == 1 + N_FLARE_SITES, result["metrics"]["round 1"]
     print("fake passthrough bridge: ok", flush=True)
+
+
+def test_fake_reduce_bridge():
+    """Bridge that reduces in-process (same sub-round loop as the Flare server): central sees 2 results."""
+    sites = [f"site-{i + 1}" for i in range(N_FLARE_SITES)]
+    calls = []
+
+    def bridge(envelope: Envelope):
+        calls.append(envelope)
+        reduced, _ = run_sub_rounds(envelope, lambda call, _: (
+            [local(*call.args, **call.kwargs) for _ in sites], sites))
+        return reduced
+
+    result = run_central(bridge, num_rounds=2, package="examples.mnist_reduce")
+    assert len(calls) == 2 and all(e.mode is Mode.REDUCE and e.sub_rounds == 2 for e in calls), calls
+    assert result["sample_size"] == (1 + N_FLARE_SITES) * MAX_SAMPLES, result["sample_size"]
+    final = result["metrics"]["round 1"]
+    assert len(final) == 2 and set(final["client 1"]) == set(sites), final  # org 0 + the Flare network
+    print("fake reduce bridge: ok", flush=True)
 
 
 MNIST_IMAGE = "onion-mnist:dev"
@@ -120,6 +144,30 @@ def test_flare_bridge(node_env: dict):
     print(f"v6 central -> bridge node -> flare: final round metrics {final}", flush=True)
 
 
+def test_flare_bridge_reduce(node_env: dict):
+    """Real Flare (SimEnv) below the bridge node, reduce mode: 2 sub-rounds of FedAvg on the Flare server."""
+    calls = []
+    run_bridge_node = node_bridge(node_env)
+
+    def bridge(envelope: Envelope):
+        calls.append(envelope)
+        return run_bridge_node(envelope)
+
+    old = os.environ.get("DATA_PATH")
+    os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")
+    try:
+        result = run_central(bridge, num_rounds=2, package="examples.mnist_reduce")
+    finally:
+        os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
+
+    assert len(calls) == 2 and all(e.mode is Mode.REDUCE for e in calls), calls
+    assert result["sample_size"] == (1 + N_FLARE_SITES) * MAX_SAMPLES, result["sample_size"]
+    final = result["metrics"]["round 1"]
+    assert len(final) == 2, final  # org 0 + the Flare network as one org
+    assert set(final["client 1"]) == {f"site-{i + 1}" for i in range(N_FLARE_SITES)}, final
+    print(f"v6 central -> bridge node -> flare (reduce): final round metrics {final}", flush=True)
+
+
 def test_bridge_error(node_env: dict):
     """A failing algorithm on the Flare sites fails the bridge node's run, with the reason."""
     run = run_as_node("examples.echo", {"method": "nope"}, {**node_env, "ONION_BRIDGE_METHODS": "nope"})
@@ -130,6 +178,7 @@ def test_bridge_error(node_env: dict):
 
 if __name__ == "__main__":
     test_fake_passthrough_bridge()
+    test_fake_reduce_bridge()
     if "--fast" not in sys.argv:
         docker = "--docker" in sys.argv
         if docker:
@@ -138,5 +187,6 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(prefix="onion-test-") as tmp:
             node_env = bridge_node_env(Path(tmp), [f"site-{i + 1}" for i in range(N_FLARE_SITES)], docker)
             test_flare_bridge(node_env)
+            test_flare_bridge_reduce(node_env)
             if not docker:
                 test_bridge_error(node_env)

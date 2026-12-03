@@ -68,6 +68,10 @@ NVIDIA FLARE**:
   configured like a v6 node's databases. `OnionController` sends an envelope to all sites and
   collects one result per site (passthrough), which the top-level `central` sees as
   extra organisations.
+- Hierarchical reduce (opt-in): mark `local` with `@onion.reducible(reduce=onion.fedavg(...),
+  feedback=..., sub_rounds=n)` and the lower network aggregates its own sites (on its
+  server, over `n` sub-rounds) and returns one result, as if it were one organisation.
+  See `examples/mnist_reduce`.
 - `onion.bridge.v6`: forwards an envelope to a lower vantage6 network.
 
 Not tested yet: a real (non-simulated) vantage6 bridge node and Flare deployment. The
@@ -106,7 +110,10 @@ its own sub-network underneath).
 | `onion/flare/job.py` | Default bridge job script: runs `OnionRecipe` in the simulator or on a deployment (`--env prod`), returns a passthrough bridge result. |
 | `examples/mnist/` | The MNIST example algorithm (`central`, `local`, model, training, data loading). |
 | `examples/mnist/flare/` | Hand-written FedAvg Flare app for the example, as an example of a custom bridge job script. |
-| `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`) for testing the plumbing. |
+| `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, reducible `step`) for testing the plumbing. |
+| `examples/mnist_reduce/` | The MNIST example in reduce mode: `local` marked `@onion.reducible` (2 sub-rounds of FedAvg below a bridge). |
+| `onion/reducible.py` | `@onion.reducible` and reducer specs (`onion.fedavg`, `onion.total`, `onion.per_site`, `onion.reducer`). |
+| `onion/reduce.py` | Reducers and the sub-round loop, run on the lower network's server; server-side reducer allowlist. |
 | `experiments/flare_top/` | Earlier Flare-on-top experiment; unmaintained. |
 | `main.py` | Runs the example's `central` on a real vantage6 server (reads `credentials.py`). |
 | `Dockerfile` | vantage6 algorithm image (based on `algorithm-base:4.15`) for `examples.mnist`, with the Onion entrypoint. |
@@ -173,6 +180,7 @@ Run from the repository root:
 uv run python -m test.test_protocol       # envelope format, no platforms needed
 uv run python -m test.test_executor       # OnionExecutor without Flare
 uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake job script), flattening
+uv run python -m test.test_reduce         # hierarchical reduce: reducers, allowlist, sub-rounds, decorator
 uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
 uv run python -m test.test_mnist_flat     # example on a flat mocked vantage6 network
 uv run python -m test.test_mnist_v6_flare # example's `local` through the v6 -> Flare bridge (SimEnv)
@@ -180,7 +188,7 @@ uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v
 .venv-nvf/bin/python -m test.test_flare_job  # generic Flare job (OnionController + OnionExecutor) in the simulator
 ```
 
-The first four run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
+The first five run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
 bridge, no Flare). The Flare tests need `.venv-nvf` and the MNIST partitions
 (`python -m test.test_data.load_MNIST`).
 

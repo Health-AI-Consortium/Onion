@@ -17,7 +17,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-PROTOCOL_VERSION = 1
+# 2: reducer is a spec ({"ref", "kwargs"}), feedback added (phase 6)
+PROTOCOL_VERSION = 2
 
 # key under which a bridge result is wrapped
 RESULT_KEY = "__onion__"
@@ -27,7 +28,7 @@ class Mode(str, Enum):
     """How the bridge combines the results of the sites below it."""
 
     PASSTHROUGH = "passthrough"  # return one result per site
-    REDUCE = "reduce"  # aggregate into a single result with ``reducer``
+    REDUCE = "reduce"  # aggregate into a single result with ``reducer``, possibly over sub-rounds
 
 
 @dataclass
@@ -39,17 +40,25 @@ class Envelope:
     image: str | None = None
     package: str | None = None
     mode: Mode = Mode.PASSTHROUGH
-    # "module:function" reference, only used in REDUCE mode
-    reducer: str | None = None
+    # REDUCE mode only (see onion.reduce):
+    # {"ref": "module:function", "kwargs": {...}}, called as fn(results, sites, **kwargs)
+    reducer: dict | None = None
+    # result key -> kwarg: what the reduced result feeds into the next sub-round
+    feedback: dict = field(default_factory=dict)
     sub_rounds: int = 1
     version: int = PROTOCOL_VERSION
 
     def __post_init__(self):
         self.mode = Mode(self.mode)
-        if self.mode is Mode.REDUCE and not self.reducer:
-            raise ValueError("REDUCE mode requires a reducer ('module:function')")
         if self.sub_rounds < 1:
             raise ValueError("sub_rounds must be at least 1")
+        if self.mode is Mode.REDUCE:
+            if not isinstance(self.reducer, dict) or not isinstance(self.reducer.get("ref"), str):
+                raise ValueError('REDUCE mode requires a reducer {"ref": "module:function", "kwargs": {...}}')
+            if set(self.reducer) - {"ref", "kwargs"}:
+                raise ValueError(f"Unknown reducer fields: {sorted(set(self.reducer) - {'ref', 'kwargs'})}")
+        elif self.reducer or self.feedback or self.sub_rounds != 1:
+            raise ValueError("reducer, feedback and sub_rounds > 1 need REDUCE mode")
 
     # --- (de)serialisation ---------------------------------------------------
     def to_dict(self) -> dict:

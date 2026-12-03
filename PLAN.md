@@ -12,7 +12,7 @@ The reverse direction comes later.
 - [x] Phase 3: `OnionController` (passthrough) (2026-12-01)
 - [x] Phase 4: v6 entrypoint (bridge node runs the Flare job itself) + result flattening (2026-12-03)
 - [x] Phase 5: Docker run mode in the executor (2026-12-03)
-- [ ] Phase 6: hierarchical reduce (opt-in decorator)
+- [x] Phase 6: hierarchical reduce (opt-in decorator) (2026-12-03)
 - [ ] Phase 7: persistent Flare job across rounds
 
 ### Status after phases 0-1 (2026-12-01)
@@ -186,6 +186,42 @@ Findings to carry into the next phases:
   sites running `onion-mnist:dev` in docker; same metrics as the python runner. Not
   in CI (image builds).
 
+### Status after phase 6 (2026-12-03)
+
+- `@onion.reducible(reduce=..., feedback={...}, sub_rounds=n)` (`onion/reducible.py`)
+  marks a v6 function; it wraps (doesn't mutate) the function and keeps other
+  decorators' markers. On a bridge node, `make_envelope` (`onion/v6/entrypoint.py`)
+  turns a marked method into a `Mode.REDUCE` envelope; `MockClient` does the same.
+- **The reduce runs on the Flare server** (`OnionController`), so per-site results
+  stay in the Flare network and only the reduced result goes up. `job.py` returns it
+  unwrapped: the top layer sees the whole Flare network as one org (no flattening,
+  so the org ↔ result mapping is kept). `sub_rounds` rounds, reducing after each;
+  `feedback` maps reduced-result keys to the next round's kwargs. Strict: a failing
+  site stops the job.
+- Reducers (`onion/reduce.py`, stdlib only, JSON values): `fedavg` (weighted mean of
+  one key by another, which is summed), `total` (element-wise sum), `per_site`
+  (`{site: result}`); keys a reducer doesn't combine become `{site: value}`
+  (`others="per_site"`, default) or are dropped (`"drop"`). Spec builders with the
+  same names in `onion` (`onion.fedavg(...)`); `onion.reducer("module:function",
+  **kwargs)` for others. The plan's "concat" became `per_site`.
+- **Server-side reducer allowlist**: the server only runs the built-ins plus fnmatch
+  patterns in `ONION_ALLOWED_REDUCERS` (its own env). The envelope comes from the
+  layer above, so it can't name arbitrary functions (`os:system` is refused before
+  any site runs). User reducers in the user's package can't run there (the server
+  doesn't have it), only ones a server admin installed and allowed.
+- Envelope: `reducer` is now a spec `{"ref", "kwargs"}`, new `feedback`; passthrough
+  rejects `reducer`/`feedback`/`sub_rounds > 1`. `PROTOCOL_VERSION` 1 → 2.
+- Controller output now has a `mode`; reduce output: `{"mode", "reduced", "sites",
+  "sub_rounds", "errors"}`.
+- Examples: `examples/mnist_reduce` (the MNIST example plus the decorator, 2
+  sub-rounds; `examples/mnist` stays free of Onion code), `examples.echo.step`
+  (reducible, numbers that are easy to check).
+- Tests: `test.test_reduce` (in CI): reducers, shape/type errors, allowlist, sub-round
+  loop with feedback, decorator, envelope building. `test.test_flare_job`: reduce on
+  Flare (echo: exact value after 2 sub-rounds; forbidden reducer refused; MNIST 2
+  sub-rounds). `test.test_mnist_v6_central_flare`: fake reduce bridge (`--fast`, CI)
+  and the full chain in reduce mode (also with `--docker`); ~2 min without docker.
+
 ## Concerns to review
 
 To go over once the full setup runs in simulation. Not decided or fixed yet.
@@ -216,7 +252,9 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
    the top-level v6 server. Could leak data values from a lower site.
 4. **Passthrough exposes per-site results to the top layer.** The top `central` sees
    each Flare site's update individually, not an aggregate of the Flare network.
-   Reduce mode (phase 6) is the answer where that matters.
+   Reduce mode (phase 6) is the answer where that matters, but by default its
+   `fedavg` still passes the keys it doesn't average up per site (e.g. metrics;
+   `others="drop"` prevents that), and `per_site` passes everything up.
 5. **Unverified token claim.** The envelope's `image` comes from the container token
    read without verifying it. Since phase 5 the sites run that image; the sites'
    `allowed_images` is the check, not the claim.
@@ -230,6 +268,10 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
 8. **Run dir permissions.** `0o733` lets other local users on the Flare client
    write into the run dir, and read `input.json` (model weights, arguments) if they
    guess the random directory name.
+9. **Custom reducers run on the Flare server with all sites' results.** Only ones the
+   server allows (`ONION_ALLOWED_REDUCERS`); patterns there are fnmatch, so the same
+   care as image patterns applies. In `SimEnv` the "server" runs inside the bridge
+   node's container, so there the bridge node's env decides.
 
 ### Deployment
 
@@ -263,7 +305,16 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
 8. **Docker on the Flare simulator only so far.** In `SimEnv` all sites run on one
    host and share its docker daemon and image cache; on real sites each pulls the
    image itself (`docker.pull`).
-9. The nvflare version is pinned in two places (`pyproject.toml` group and
+9. **Reduce is pure Python on JSON values.** Fine for the MNIST model (~5k
+   parameters); slow and memory-hungry for models with millions of parameters
+   (consider numpy in the nvflare env, or a binary payload instead of JSON).
+10. **Reduce usability:** user-written reducers can't run on the Flare server unless
+   its admin installs them; with `others="per_site"` non-averaged keys change shape
+   (`metrics` becomes `{site: metrics}`), which the top `central` has to cope with;
+   one failing site fails the whole reduce.
+11. **Protocol version 2** (phase 6) is incompatible with 1: all layers need the same
+   Onion version.
+12. The nvflare version is pinned in two places (`pyproject.toml` group and
    `deploy/nvflare-env/pyproject.toml`); transitive deps of the image's venv aren't
    locked.
 
@@ -368,7 +419,8 @@ allowlist (this executes arbitrary v6 images); wire in the site data config.
 def local(df, config, model_weights): ...
 ```
 The decorator only attaches metadata that the entrypoint serialises into the
-envelope. Built-in reducers (FedAvg, sum, concat) plus `"module:function"` refs.
+envelope. Built-in reducers (FedAvg, sum, per-site) plus `"module:function"` refs
+that the lower network's server allows.
 
 **Phase 7: performance.** A persistent Flare job per top-level session: the
 controller waits for the next envelope instead of exiting. Keyed on the parent

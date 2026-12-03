@@ -35,7 +35,8 @@ import sys
 import traceback
 from typing import Any
 
-from onion.protocol import Envelope, flatten_results
+from onion.protocol import Envelope, Mode, flatten_results
+from onion.reducible import reduce_settings
 
 BRIDGE_METHODS = "ONION_BRIDGE_METHODS"
 IMAGE = "ONION_IMAGE"
@@ -78,6 +79,16 @@ def should_forward(package: str, method: str, methods: str | None = None) -> boo
     return not getattr(function, "wrapped_in_algorithm_client_decorator", False)
 
 
+def make_envelope(input_data: dict, package: str, image: str | None = None) -> Envelope:
+    """The envelope for a task input: passthrough, or reduce if the method is
+    :func:`onion.reducible`."""
+    function = getattr(importlib.import_module(package), input_data["method"], None)
+    settings = reduce_settings(function)
+    if settings is None:
+        return Envelope.from_v6_input(input_data, image=image, package=package)
+    return Envelope.from_v6_input(input_data, image=image, package=package, mode=Mode.REDUCE, **settings)
+
+
 def image_from_token(token_file: str | None) -> str | None:
     """The ``image`` claim of the container token (a JWT), without verifying it."""
     if not token_file or not os.path.exists(token_file):
@@ -105,11 +116,14 @@ def decode_environ() -> None:
 
 
 def forward(input_data: dict, package: str, image: str | None = None) -> Any:
-    """Run a task input on the network below this bridge node; return the wrapped results."""
+    """Run a task input on the network below this bridge node.
+
+    Returns the wrapped per-site results (passthrough), or one reduced result if the
+    method is :func:`onion.reducible`.
+    """
     from onion.bridge.flare import FlareBridge
 
-    envelope = Envelope.from_v6_input(input_data, image=image, package=package)
-    return FlareBridge().run(envelope)
+    return FlareBridge().run(make_envelope(input_data, package, image))
 
 
 def run_bridge(package: str, input_data: dict) -> None:
