@@ -17,7 +17,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.8,source=/uv,target=/bin/uv \
 
 COPY . /app
 
-ARG PKG_NAME="src_v6"
+ARG PKG_NAME="examples.mnist"
 
 # Install your own package without re-resolving/re-downloading dependencies
 RUN --mount=type=cache,target=/root/.cache/pip \

@@ -1,0 +1,1 @@
+{"num_rounds": 3, "model": "base", "participating_orgs": [0, 1], "collaboration": 1, "seed": 7, "network_depth": 0, "algorithm_image": "ghcr.io/health-ai-consortium/onion:dev", "encryption": null, "n_clients": 2}

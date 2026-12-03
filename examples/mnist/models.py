@@ -1,7 +1,6 @@
 import torch
 import torch.nn as nn
 
-
 class base_NN(nn.Module):
     """Simple three-layer convolutional neural network for MNIST (28x28 grayscale)."""
 
@@ -22,15 +21,9 @@ class base_NN(nn.Module):
         x = torch.flatten(x, start_dim=1)
         return self.classifier(x)
 
-    def get_weights(self)-> dict:
-        weights = self.state_dict()
-        weights_dict = {}
-        for layer in weights.keys():
-            weights_dict[layer] = weights[layer].detach().tolist()
-        return weights_dict
+    def get_weights(self)-> torch.Tensor:
+        return self.state_dict()
 
-    def load_weights(self, weights_dict: dict):
-        weights = {}
-        for layer in weights_dict.keys():
-            weights[layer] = torch.Tensor(weights_dict[layer])
+
+    def load_weights(self, weights: torch.Tensor):
         self.load_state_dict(weights)

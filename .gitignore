@@ -5,3 +5,4 @@ __pycache__/
 test/test_data/MNIST/
 test/API_keys*.txt
 credentials.py
+.venv-nvf/

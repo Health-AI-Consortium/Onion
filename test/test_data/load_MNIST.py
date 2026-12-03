@@ -44,7 +44,7 @@ class MnistDataloader(object):
     def load_data(self):
         x_train, y_train = self.read_images_labels(self.training_images_filepath, self.training_labels_filepath)
         x_test, y_test = self.read_images_labels(self.test_images_filepath, self.test_labels_filepath)
-        return (x_train, y_train),(x_test, y_test)
+        return (np.array(x_train), np.array(y_train)),(np.array(x_test), np.array(y_test))
 
 
 

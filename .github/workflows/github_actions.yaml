@@ -39,11 +39,11 @@ jobs:
       # local venv the pre-commit hooks test against. torch resolves to the
       # CPU wheels via the pytorch-cpu index configured in pyproject.toml.
       - name: Install dependencies
-        run: uv sync --frozen
+        run: uv sync --frozen --group vantage6 --group dev
 
       - name: Lint with flake8
         run: |
-          uv run flake8 . --extend-exclude=.venv --count --select=E9,F63,F7,F82,F401 --show-source --statistics
+          uv run flake8 . --extend-exclude=.venv,.venv-nvf --count --select=E9,F63,F7,F82,F401 --show-source --statistics
 
       # The MNIST idx files are gitignored; restore them from the cache, or on a
       # cache miss run the repo's download script (test/test_data/download_MNIST.py).
@@ -58,8 +58,12 @@ jobs:
         if: steps.mnist-cache.outputs.cache-hit != 'true'
         run: uv run --with kagglehub python test/test_data/download_MNIST.py
 
-      - name: Vantage6 mock test
-        run: uv run python test_v6.py
+      - name: Protocol, executor and flat vantage6 mock tests
+        run: |
+          uv run python -m test.test_protocol
+          uv run python -m test.test_executor
+          uv run python -m test.test_mnist_flat
+          uv run python -m test.test_mnist_v6_central_flare --fast
 
   build-and-push:
     name: Build and Push Docker Image

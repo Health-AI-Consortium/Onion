@@ -32,19 +32,19 @@ repos:
       # mirrors the "Install dependencies" + "Lint with flake8" steps
       - id: ci-flake8
         name: "CI parity: flake8 (lint-and-test)"
-        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-flake8: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen && uv run flake8 . --extend-exclude=.venv --count --select=E9,F63,F7,F82,F401 --show-source --statistics"'
+        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-flake8: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen --group vantage6 --group dev && uv run flake8 . --extend-exclude=.venv,.venv-nvf --count --select=E9,F63,F7,F82,F401 --show-source --statistics"'
         language: system
         pass_filenames: false
-        files: '^(src_v6/|test/|test_v6\.py|main\.py|pyproject\.toml|uv\.lock)'
+        files: '^(onion/|examples/|test/|main\.py|pyproject\.toml|uv\.lock)'
         stages: [commit, push]
 
       # mirrors the "Vantage6 mock test" step
       - id: ci-mock-test
-        name: "CI parity: vantage6 mock run (lint-and-test)"
-        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-mock-test: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen && uv run python test_v6.py"'
+        name: "CI parity: protocol, executor + flat vantage6 mock tests (lint-and-test)"
+        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-mock-test: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen --group vantage6 --group dev && uv run python -m test.test_protocol && uv run python -m test.test_executor && uv run python -m test.test_mnist_flat && uv run python -m test.test_mnist_v6_central_flare --fast"'
         language: system
         pass_filenames: false
-        files: '^(src_v6/|test/|test_v6\.py|pyproject\.toml|uv\.lock)'
+        files: '^(onion/|examples/|test/|pyproject\.toml|uv\.lock)'
         stages: [commit, push]
 
   # The build-and-push job's build step can be mirrored locally once the

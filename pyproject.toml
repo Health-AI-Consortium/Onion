@@ -6,12 +6,28 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "torch>=2.14.0",
+    "kagglehub>=1.0.2",
+]
+
+[dependency-groups]
+vantage6 = [
     "vantage6==4.15.3",
     "vantage6-client==4.15.3",
     "vantage6-common==4.15.3",
     "vantage6-algorithm-store==4.15.3",
     "vantage6-algorithm-tools==4.15.3",
-    "kagglehub>=1.0.2",
+]
+nvflare = ["nvflare>=2.9.1"]
+dev = [
+    "flake8>=7.4.0",
+]
+
+[tool.uv]
+conflicts = [
+    [
+        { group = "vantage6"},
+        { group = "nvflare"}
+    ]
 ]
 
 [tool.uv.sources]
@@ -22,7 +38,10 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
-[dependency-groups]
-dev = [
-    "flake8>=7.4.0",
-]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["onion*", "examples*"]
