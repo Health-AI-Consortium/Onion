@@ -13,7 +13,8 @@ The reverse direction comes later.
 - [x] Phase 4: v6 entrypoint (bridge node runs the Flare job itself) + result flattening (2026-12-03)
 - [x] Phase 5: Docker run mode in the executor (2026-12-03)
 - [x] Phase 6: hierarchical reduce (opt-in decorator) (2026-12-03)
-- [ ] Phase 7: persistent Flare job across rounds
+- [-] Phase 7: persistent Flare job across rounds: tried and dropped (2026-12-04)
+- [ ] Phase 8: user logic on the bridge node (sub-central)
 
 ### Status after phases 0-1 (2026-12-01)
 
@@ -222,6 +223,33 @@ Findings to carry into the next phases:
   sub-rounds). `test.test_mnist_v6_central_flare`: fake reduce bridge (`--fast`, CI)
   and the full chain in reduce mode (also with `--docker`); ~2 min without docker.
 
+### Phase 7: tried and dropped (2026-12-04)
+
+- Built: one persistent Flare job per top-level session (the vantage6 job id) on a
+  deployment. `OnionController` without an envelope served envelopes sent as Flare
+  app commands (submit, then poll status: app commands time out after ~5 s), and
+  ended after an idle timeout.
+- Measured on a local Flare deployment (`nvflare poc`): ~5 s per round in a session
+  vs ~15 s for a job per round; a 3-round MNIST central ran in one Flare job.
+- Dropped: nothing needs it to work (passthrough rounds are separate top-level
+  rounds anyway; reduce sub-rounds already run in one job), it only saves ~10 s of
+  job start-up per top-level round, which is noise next to real training. It cost:
+  idle session jobs holding the server's limited job slots (`max_jobs`, 4 by
+  default) until an idle timeout we'd have to guess (the bridge can't tell when a
+  top-level run is over), a session key derived from the vantage6 token (untested
+  against a real server), a find-or-submit race, model payloads through admin
+  commands, and polling.
+- Revisit if job start-up turns out slow on a real deployment (e.g. jobs needing
+  admin approval), or for phase 8: there a sub-central's rounds all happen within one
+  bridge call, so a job that lives exactly as long as that call (ended by the bridge:
+  no session key, no idle timeout) would avoid most of the costs above.
+- Kept: `test.test_flare_prod` (~3 min, not in CI) starts a local Flare deployment
+  (server + 2 clients as processes) and runs the bridge in prod mode (`ProdEnv`, admin
+  startup kit): passthrough, reduce, a failing round, and the full chain (3-round MNIST
+  central, passthrough and reduce; one Flare job per round). This is the first test
+  of the `--env prod` path. Once, `nvflare poc start` hung (no ports in use, no
+  leftovers); a rerun worked.
+
 ## Concerns to review
 
 To go over once the full setup runs in simulation. Not decided or fixed yet.
@@ -232,7 +260,8 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
    that runs on the bridge node can read it (it has to be mounted or passed in
    through the node config). With an admin kit that means full control over the
    Flare deployment: submit any code to every site, abort or download other jobs.
-   - Mitigation in Flare itself: give the bridge a non-admin user (e.g. role `lead`:
+   - Mitigation in Flare itself (the POC deployment of `test.test_flare_prod` also
+     provisions a `lead@nvidia.com` kit to try this with): give the bridge a non-admin user (e.g. role `lead`:
      submit and manage its own jobs) and have sites refuse "bring your own code"
      (BYOC) jobs, so they only run pre-installed code (`OnionExecutor` + its
      allowlist).
@@ -275,10 +304,9 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
 
 ### Deployment
 
-1. **Not run against real infrastructure yet.** `--env prod` (`ProdEnv`) and the
-   entrypoint on a real v6 node are untested. A local Flare POC deployment
-   (`PocEnv`; its `get_result()` removes the workspace unless `clean_up=False`) would
-   cover the prod path.
+1. **Not run against a real vantage6 node yet.** The Flare side has run on a real
+   (local, POC) deployment (`test.test_flare_prod`), with the admin startup kit; the bridge node
+   side is still the entrypoint started the way a node would, not a real v6 node.
 2. **vantage6 4 node config, unverified:** how a node passes `ONION_FLARE_*` to
    algorithm containers (`algorithm_env`?), how the admin kit gets into the container
    (mounted file? the kit's few files in env vars?), and how the container reaches the
@@ -297,8 +325,9 @@ To go over once the full setup runs in simulation. Not decided or fixed yet.
    are not handled by Onion).
 5. **`pip install onion` pulls torch and kagglehub**: they're core dependencies in
    `pyproject.toml` but only the MNIST example needs them. Move to an extra.
-6. **One new Flare job (and admin login) per top-level round** (phase 7), and a bridge
-   run blocks its v6 node slot for the whole Flare job.
+6. **One new Flare job (and admin login) per top-level round**: ~15 s overhead per
+   round on a local deployment (persistent jobs were tried and dropped, see phase 7),
+   and a bridge run blocks its v6 node slot for the whole Flare job.
 7. **Flattening drops the org ↔ result mapping.** A `central` that looks at
    `organization` ids in results sees the bridge org's sites without one (see "Org ↔
    site mapping" under Later).
@@ -422,9 +451,39 @@ The decorator only attaches metadata that the entrypoint serialises into the
 envelope. Built-in reducers (FedAvg, sum, per-site) plus `"module:function"` refs
 that the lower network's server allows.
 
-**Phase 7: performance.** A persistent Flare job per top-level session: the
-controller waits for the next envelope instead of exiting. Keyed on the parent
-task/job id.
+**Phase 7: performance (tried and dropped, see its status).** A persistent Flare job per top-level session: the
+controller waits for the next envelope instead of exiting. Keyed on the vantage6
+job id. Sent to the running job as Flare app commands.
+
+**Phase 8: user logic on the bridge node ("sub-central").** Decided 2026-12-03. Each
+sub-central round is one Flare job (~15 s overhead; see phase 7 for a job that lives
+as long as the bridge call, if that's too slow).
+
+Goal: users can run their own reduce logic, up to their own `central`, one layer down,
+without a Flare admin installing anything.
+
+- The bridge node runs the user's whole image, so every function of the package
+  (including `central`) is importable there; nothing has to be "passed along" by the
+  top-level central. The bridge only needs to know *which* function to run instead of
+  forwarding `local`: recorded by the decorator on `local`, e.g.
+  `@onion.reducible(sub_central=central)` (name to be decided). Functions are passed
+  as objects and recorded as `module:qualname`.
+- On the bridge node, Onion calls that function with an Onion stand-in for
+  `AlgorithmClient`: `task.create(input_={"method": ...}, organizations=...)` = one
+  Flare round on all Flare sites (org ids ignored), `wait_for_results` /
+  `result.from_task` = one result per Flare site. Other client calls fail with a clear
+  error. Its return value is the bridge's result for the top layer. This generalises
+  `MockClient(bridges=...)`.
+- The sub-central is called with the kwargs the top layer sent to `local`, and must
+  return something `local`-shaped (the MNIST example's `central` already fits both).
+  The decorator may take config overrides for the bridge level (e.g. `num_rounds`).
+- Built-in reducers stay on the Flare server (phase 6): that is the mode a Flare
+  network can require, since its server never runs user code. With a sub-central the
+  user's code sees per-site results in the bridge container (no weaker than
+  passthrough, which already sends them to the top layer).
+- Possible small extension of phase 6 instead/as well: a user reducer function
+  (`reduce=my_avg`) and `next_kwargs(reduced, kwargs) -> kwargs | None` (early stop),
+  run on the bridge node in the same way.
 
 **Later:**
 - Org ↔ site mapping (which Flare sites take part; site names in the envelope).

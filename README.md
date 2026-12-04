@@ -74,10 +74,10 @@ NVIDIA FLARE**:
   See `examples/mnist_reduce`.
 - `onion.bridge.v6`: forwards an envelope to a lower vantage6 network.
 
-Not tested yet: a real (non-simulated) vantage6 bridge node and Flare deployment. The
-tests run the entrypoint as a subprocess the way a node would, and the full chain with
-a mocked top-level vantage6, the real entrypoint as a bridge node and the Flare
-simulator.
+Not tested yet: a real vantage6 bridge node. The tests run the entrypoint as a
+subprocess the way a node would, and the full chain with a mocked top-level vantage6,
+the real entrypoint as a bridge node, and the Flare simulator or a local Flare
+deployment (`nvflare poc`).
 
 ## Roadmap
 
@@ -182,6 +182,7 @@ uv run python -m test.test_executor       # OnionExecutor without Flare
 uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake job script), flattening
 uv run python -m test.test_reduce         # hierarchical reduce: reducers, allowlist, sub-rounds, decorator
 uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
+uv run python -m test.test_flare_prod     # bridge in prod mode on a local Flare deployment (nvflare poc; ~3 min)
 uv run python -m test.test_mnist_flat     # example on a flat mocked vantage6 network
 uv run python -m test.test_mnist_v6_flare # example's `local` through the v6 -> Flare bridge (SimEnv)
 uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v6 local + bridge node -> Flare (SimEnv); add --docker for docker on the sites
