@@ -72,6 +72,10 @@ NVIDIA FLARE**:
   feedback=..., sub_rounds=n)` and the lower network aggregates its own sites (on its
   server, over `n` sub-rounds) and returns one result, as if it were one organisation.
   See `examples/mnist_reduce`.
+- Sub-central (opt-in): mark `local` with `@onion.sub_central(central, overrides=...)`
+  and the bridge node runs your own `central` one layer down instead of forwarding
+  `local`: each of its rounds runs on all Flare sites (all rounds of a bridge call in
+  one Flare job), and its result goes up as one org's. See `examples/mnist_sub_central`.
 - `onion.bridge.v6`: forwards an envelope to a lower vantage6 network.
 
 Not tested yet: a real vantage6 bridge node. The tests run the entrypoint as a
@@ -105,14 +109,18 @@ its own sub-network underneath).
 | `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, optional bridge orgs, and flattening of passthrough bridge results. |
 | `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
 | `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`): runner (docker or python), allowed images/packages, databases, mounts, extra env. |
-| `onion/flare/controller.py` | `OnionController`: Flare server workflow that sends an envelope to all sites and collects one result per site (passthrough). |
+| `onion/flare/controller.py` | `OnionController`: Flare server workflow that sends an envelope to all sites and collects one result per site (passthrough), or reduces; or serves envelopes as they arrive (app commands or an inbox dir). |
 | `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor, envelope shipped with the job). |
-| `onion/flare/job.py` | Default bridge job script: runs `OnionRecipe` in the simulator or on a deployment (`--env prod`), returns a passthrough bridge result. |
+| `onion/flare/job.py` | Default bridge job script: runs `OnionRecipe` in the simulator or on a deployment (`--env prod`), returns a passthrough bridge result; `--serve` for several envelopes in one job. |
+| `onion/flare/serve.py` | `--serve` mode: one served Flare job for all rounds of a bridge call (simulator or deployment). |
 | `examples/mnist/` | The MNIST example algorithm (`central`, `local`, model, training, data loading). |
 | `examples/mnist/flare/` | Hand-written FedAvg Flare app for the example, as an example of a custom bridge job script. |
-| `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, reducible `step`) for testing the plumbing. |
+| `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, reducible `step`, `walk` with a sub-central) for testing the plumbing. |
 | `examples/mnist_reduce/` | The MNIST example in reduce mode: `local` marked `@onion.reducible` (2 sub-rounds of FedAvg below a bridge). |
 | `onion/reducible.py` | `@onion.reducible` and reducer specs (`onion.fedavg`, `onion.total`, `onion.per_site`, `onion.reducer`). |
+| `examples/mnist_sub_central/` | The MNIST example with a sub-central: `local` marked `@onion.sub_central(central)` (2 rounds of the example's own FedAvg on the bridge node). |
+| `onion/sub_central.py` | `@onion.sub_central`. |
+| `onion/v6/sub_central.py` | Runs a sub-central on a bridge node with a stand-in `AlgorithmClient` (`task.create` = one round below the bridge). |
 | `onion/reduce.py` | Reducers and the sub-round loop, run on the lower network's server; server-side reducer allowlist. |
 | `experiments/flare_top/` | Earlier Flare-on-top experiment; unmaintained. |
 | `main.py` | Runs the example's `central` on a real vantage6 server (reads `credentials.py`). |
@@ -179,10 +187,10 @@ Run from the repository root:
 ```bash
 uv run python -m test.test_protocol       # envelope format, no platforms needed
 uv run python -m test.test_executor       # OnionExecutor without Flare
-uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake job script), flattening
+uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake job script), sub-central, flattening
 uv run python -m test.test_reduce         # hierarchical reduce: reducers, allowlist, sub-rounds, decorator
 uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
-uv run python -m test.test_flare_prod     # bridge in prod mode on a local Flare deployment (nvflare poc; ~3 min)
+uv run python -m test.test_flare_prod     # bridge in prod mode on a local Flare deployment (nvflare poc; ~5 min)
 uv run python -m test.test_mnist_flat     # example on a flat mocked vantage6 network
 uv run python -m test.test_mnist_v6_flare # example's `local` through the v6 -> Flare bridge (SimEnv)
 uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v6 local + bridge node -> Flare (SimEnv); add --docker for docker on the sites

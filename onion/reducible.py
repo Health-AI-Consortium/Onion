@@ -67,6 +67,9 @@ def reducible(reduce: dict, feedback: dict[str, str] | None = None, sub_rounds: 
     settings = {"reducer": reduce, "feedback": dict(feedback or {}), "sub_rounds": sub_rounds}
 
     def decorate(fn: Callable) -> Callable:
+        if getattr(fn, "__onion_sub_central__", None) is not None:
+            raise TypeError(f"{fn.__name__} already has an onion.sub_central; use one of the two")
+
         @functools.wraps(fn)  # keeps other decorators' markers, e.g. @algorithm_client's
         def wrapper(*args, **kwargs):
             return fn(*args, **kwargs)

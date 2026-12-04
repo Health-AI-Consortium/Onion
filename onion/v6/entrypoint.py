@@ -14,14 +14,13 @@ What it does depends on the node:
   the node's algorithm env config): the task is not run here. It becomes an
   :class:`~onion.protocol.Envelope` and runs as a Flare job on every site of the lower
   network (:class:`onion.bridge.flare.FlareBridge`, with the image's second, nvflare
-  venv); the wrapped per-site results become this run's result.
+  venv); the wrapped per-site results become this run's result. If the method has an
+  :func:`onion.sub_central`, that function runs here instead, and each of its rounds
+  runs on the Flare network, all in one Flare job (:mod:`onion.v6.sub_central`).
 
 Env vars on a bridge node (plain or base32-encoded like the node's own): the
 ``ONION_FLARE_*`` settings of :class:`~onion.bridge.flare.FlareBridge`, plus
 
-- ``ONION_BRIDGE_METHODS``: comma-separated methods to forward (optional). Default:
-  every method except those decorated with ``@algorithm_client``, which orchestrate
-  (``central``) and run on the bridge node itself.
 - ``ONION_IMAGE``: the algorithm image to put in the envelope (optional; default: the
   image claim of the container's token)
 """
@@ -38,7 +37,6 @@ from typing import Any
 from onion.protocol import Envelope, Mode, flatten_results
 from onion.reducible import reduce_settings
 
-BRIDGE_METHODS = "ONION_BRIDGE_METHODS"
 IMAGE = "ONION_IMAGE"
 
 
@@ -68,16 +66,6 @@ def install_flattening() -> None:
 
 
 # --- bridge side: run the task on the Flare network ----------------------------
-
-def should_forward(package: str, method: str, methods: str | None = None) -> bool:
-    """Whether a bridge node forwards ``package.method`` instead of running it."""
-    if methods:
-        return method in {m.strip() for m in methods.split(",") if m.strip()}
-    function = getattr(importlib.import_module(package), method, None)
-    if function is None:
-        return False  # let wrap_algorithm report the missing method
-    return not getattr(function, "wrapped_in_algorithm_client_decorator", False)
-
 
 def make_envelope(input_data: dict, package: str, image: str | None = None) -> Envelope:
     """The envelope for a task input: passthrough, or reduce if the method is
@@ -126,15 +114,34 @@ def forward(input_data: dict, package: str, image: str | None = None) -> Any:
     return FlareBridge().run(make_envelope(input_data, package, image))
 
 
+def run_sub_central_on_flare(input_data: dict, package: str, image: str | None = None) -> Any:
+    """Run the method's sub-central here, its rounds on the Flare network (one Flare job)."""
+    from onion.bridge.flare import FlareBridge
+    from onion.v6.sub_central import run_sub_central
+
+    with FlareBridge().rounds() as run_round:
+        return run_sub_central(package, input_data, run_round, image)
+
+
 def run_bridge(package: str, input_data: dict) -> None:
     """Like ``wrap_algorithm()``, but the method runs below the bridge instead of here."""
     from vantage6.algorithm.tools.util import error, info
     from vantage6.common.serialization import serialize
 
+    from onion.v6.sub_central import sub_central_of
+
     image = os.environ.get(IMAGE) or image_from_token(os.environ.get("TOKEN_FILE"))
-    info(f"onion bridge: running {package}.{input_data.get('method')} on the Flare network")
+    method = input_data.get("method")
+    settings = sub_central_of(package, method)
     try:
-        result = forward(input_data, package, image)
+        if settings is not None:
+            central = settings["central"]
+            info(f"onion bridge: running {package}.{method}'s sub-central "
+                 f"{central.__module__}.{central.__qualname__} here, its rounds on the Flare network")
+            result = run_sub_central_on_flare(input_data, package, image)
+        else:
+            info(f"onion bridge: running {package}.{method} on the Flare network")
+            result = forward(input_data, package, image)
     except Exception as e:
         error(f"onion bridge: {type(e).__name__}: {e}")
         traceback.print_exc()
@@ -157,7 +164,7 @@ def main() -> None:
     if package and is_bridge_node():
         input_data = load_input(env("INPUT_FILE"))
         method = input_data.get("method")
-        if method and should_forward(package, method, env(BRIDGE_METHODS)):
+        if method:  # a bridge node only bridges: every task goes to the network below
             decode_environ()
             return run_bridge(package, input_data)
     install_flattening()

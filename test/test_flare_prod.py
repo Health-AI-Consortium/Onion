@@ -6,10 +6,13 @@ prod mode (``ProdEnv``) with the POC admin startup kit, i.e. the same path as a 
 deployment: one Flare job per bridge call.
 
 - Passthrough, reduce, and a failing round through the real entrypoint as bridge node.
+- A sub-central (phase 8): its rounds run in one served Flare job (app commands), which
+  the bridge stops at the end.
 - The full chain (mocked top-level v6 → the real entrypoint as bridge node → POC):
-  a 3-round MNIST central, passthrough and reduce; one Flare job per round.
+  a 3-round MNIST central, passthrough, reduce and sub-central; one Flare job per
+  top-level round.
 
-Run from the repo root (vantage6 env): python -m test.test_flare_prod   (~3 min)
+Run from the repo root (vantage6 env): python -m test.test_flare_prod   (~5 min)
 """
 import json
 import os
@@ -113,17 +116,26 @@ def test_bridge_calls(poc: Poc):
     assert run.returncode == 0 and run.output["value"] == 5.0 and run.output["n"] == 4, run.log[-2000:]
     print("reduce: ok", flush=True)
 
-    run = run_as_node("examples.echo", {"method": "nope"}, {**bridge_env(poc), "ONION_BRIDGE_METHODS": "nope"})
+    run = run_as_node("examples.echo", {"method": "nope"}, bridge_env(poc))
     assert run.returncode != 0 and "nope" in run.log, run.log[-2000:]
     print("failing round: reported to the bridge run", flush=True)
 
     jobs = poc.jobs()
     assert len(jobs) == 3 and all(j["status"].startswith("FINISHED") for j in jobs), jobs
 
+    # sub-central (examples.echo.walk): 2 rounds, ECHO_N = 1 and 3 -> 5.0, one Flare job
+    t0 = time.monotonic()
+    run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0}}, bridge_env(poc))
+    assert run.returncode == 0, run.log[-2000:]
+    assert run.output == {"value": 5.0, "n": 4, "rounds": 2, "sites": 2}, run.output
+    jobs = poc.jobs()
+    assert len(jobs) == 4 and all(j["status"].startswith("FINISHED") for j in jobs), jobs  # stopped by the bridge
+    print(f"sub-central: 2 rounds in 1 Flare job, {time.monotonic() - t0:.1f} s", flush=True)
+
 
 def test_central(poc: Poc):
-    """Full chain: a 3-round top-level central (passthrough and reduce) on the deployment."""
-    for package in ("examples.mnist", "examples.mnist_reduce"):
+    """Full chain: a 3-round top-level central (passthrough, reduce, sub-central) on the deployment."""
+    for package in ("examples.mnist", "examples.mnist_reduce", "examples.mnist_sub_central"):
         n_jobs = len(poc.jobs())
         old = os.environ.get("DATA_PATH")
         os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")

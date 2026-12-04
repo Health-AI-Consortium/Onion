@@ -7,7 +7,7 @@ import onion
 from onion.protocol import Envelope, Mode
 from onion.reduce import fedavg, per_site, reduce_results, resolve, run_sub_rounds, total
 from onion.reducible import reduce_settings
-from onion.v6.entrypoint import make_envelope, should_forward
+from onion.v6.entrypoint import make_envelope
 
 SITES = ["site-1", "site-2"]
 
@@ -103,9 +103,6 @@ def test_decorator_and_envelope():
     assert env.mode is Mode.REDUCE and env.sub_rounds == 2 and env.feedback == {"model_weights": "model_weights"}
     assert Envelope.from_dict(env.to_dict()) == env
     assert make_envelope({"method": "local"}, "examples.mnist").mode is Mode.PASSTHROUGH
-    # central still runs on the bridge node itself: the markers survive the wrapping
-    assert should_forward("examples.mnist_reduce", "local")
-    assert not should_forward("examples.mnist_reduce", "central")
 
     # the decorated function still runs as before
     assert examples_echo_step(value=1.5) == {"value": 2.5, "n": 1, "data_path": None}

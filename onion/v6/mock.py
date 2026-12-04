@@ -15,7 +15,7 @@ from vantage6.algorithm.tools.mock_client import MockAlgorithmClient
 
 from onion.flare.executor import encode_env_value
 from onion.protocol import Envelope, flatten_results
-from onion.v6.entrypoint import make_envelope, should_forward
+from onion.v6.entrypoint import make_envelope
 
 # runs an envelope on the network below a bridge org and returns that org's result
 Bridge = Callable[[Envelope], Any]
@@ -79,9 +79,8 @@ class MockClient(MockAlgorithmClient):
       :func:`onion.bridge.v6.run_on_v6`).
     - ``bridges`` maps organisation ids to a :data:`Bridge`. Tasks for those orgs don't
       run the method locally; the task input is turned into an :class:`Envelope` and
-      handed to the bridge, as :mod:`onion.v6.entrypoint` does on a bridge node (same
-      rule: ``@algorithm_client`` methods still run on the org itself). Use
-      :func:`node_bridge` to run the real entrypoint as a bridge node.
+      handed to the bridge, as :mod:`onion.v6.entrypoint` does on a bridge node (every
+      method). Use :func:`node_bridge` to run the real entrypoint as a bridge node.
     - ``wait_for_results`` flattens wrapped bridge results (passthrough mode), as the
       entrypoint does in the central container.
     """
@@ -97,8 +96,6 @@ class MockClient(MockAlgorithmClient):
         def create(self, input_: dict, organizations: list, collaboration: int = None,
                    image: str = None, name: str = "mock", description: str = "mock", **_ignored):
             bridges = self.parent.bridges
-            if not should_forward(self.parent.module_name, input_["method"]):
-                bridges = {}
             regular = [org for org in organizations if org not in bridges]
             bridged = [org for org in organizations if org in bridges]
 

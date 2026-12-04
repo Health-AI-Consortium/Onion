@@ -21,13 +21,13 @@ Two ways to run it:
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
 import tempfile
 from pathlib import Path
-
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from onion.protocol import Envelope
 
@@ -119,6 +119,9 @@ class FlareBridge:
       (default ``/opt/onion-nvf/bin/python``).
     - ``ONION_FLARE_JOB_SCRIPT``: a custom job script (default :mod:`onion.flare.job`);
       it only gets the contract's arguments.
+    - ``ONION_FLARE_IDLE_TIMEOUT``: for a bridge call with several rounds (:meth:`rounds`),
+      seconds the Flare job waits for the next round before ending on its own, in case
+      the bridge dies without stopping it (default 600).
 
     A node is a Flare bridge node if ``ONION_FLARE_STARTUP_KIT`` or ``ONION_FLARE_ENV``
     is set (:meth:`configured`).
@@ -132,6 +135,7 @@ class FlareBridge:
         timeout = getenv("ONION_FLARE_TIMEOUT")
         self.python = getenv("ONION_NVFLARE_PYTHON") or DEFAULT_IMAGE_NVFLARE_PYTHON
         self.job_script = getenv("ONION_FLARE_JOB_SCRIPT")
+        idle_timeout = getenv("ONION_FLARE_IDLE_TIMEOUT")
 
         if self.env not in (None, "sim", "prod"):
             raise ValueError(f"ONION_FLARE_ENV must be 'sim' or 'prod', not {self.env!r}")
@@ -141,6 +145,7 @@ class FlareBridge:
             raise ValueError("ONION_FLARE_ENV=sim needs ONION_FLARE_N_CLIENTS")
         self.n_clients = int(n_clients) if n_clients else 1
         self.timeout = int(timeout) if timeout else 0
+        self.idle_timeout = int(idle_timeout) if idle_timeout else 600
 
     @property
     def configured(self) -> bool:
@@ -164,3 +169,76 @@ class FlareBridge:
         return run_job_script(envelope, self.n_clients, python=[self.python],
                               job_script=self.job_script or DEFAULT_JOB_SCRIPT,
                               extra_args=self.job_args(), env=env)
+
+    @contextlib.contextmanager
+    def rounds(self) -> Iterator[Callable[[Envelope], Any]]:
+        """``run(envelope)`` for several rounds in one bridge call, e.g. a sub-central's.
+
+        With the default job script all rounds share one Flare job (``--serve``, see
+        :mod:`onion.flare.serve`), stopped when the block ends; a custom job script runs
+        one job per round.
+        """
+        if not self.configured:
+            raise RuntimeError("not a Flare bridge node (set ONION_FLARE_STARTUP_KIT or ONION_FLARE_ENV)")
+        if self.job_script:
+            yield self.run
+            return
+        with ServedJobScript([self.python, str(DEFAULT_JOB_SCRIPT)], self.n_clients,
+                             [*self.job_args(), "--idle_timeout", str(self.idle_timeout)]) as served:
+            yield served.run
+
+
+class ServedJobScript:
+    """The default job script in ``--serve`` mode: one Flare job, one envelope per :meth:`run`."""
+
+    def __init__(self, command: list[str], n_clients: int, extra_args: list[str] | None = None,
+                 env: dict | None = None, cwd: str | Path | None = None):
+        self._tmp = tempfile.TemporaryDirectory(prefix="onion-bridge-")
+        read_fd, write_fd = os.pipe()
+        try:
+            self.proc = subprocess.Popen(
+                [*command, "--serve", "--n_clients", str(n_clients), "--reply_fd", str(write_fd),
+                 *(extra_args or [])],
+                stdin=subprocess.PIPE, text=True, pass_fds=[write_fd], env=env, cwd=cwd,
+            )
+        finally:
+            os.close(write_fd)
+        self.replies = os.fdopen(read_fd)
+        self.count = 0
+
+    def run(self, envelope: Envelope) -> Any:
+        self.count += 1
+        envelope_path = Path(self._tmp.name) / f"envelope-{self.count}.json"
+        output_path = Path(self._tmp.name) / f"result-{self.count}.json"
+        envelope.dump(envelope_path)
+        try:
+            self.proc.stdin.write(json.dumps({"envelope": str(envelope_path), "output": str(output_path)}) + "\n")
+            self.proc.stdin.flush()
+        except BrokenPipeError:
+            pass  # reported below
+        line = self.replies.readline()
+        if not line:
+            raise RuntimeError(f"Flare job script ended unexpectedly (exit code {self.proc.wait()})")
+        reply = json.loads(line)
+        if "error" in reply:
+            raise RuntimeError(f"Flare round failed: {reply['error']}")
+        return json.loads(output_path.read_text())
+
+    def close(self, timeout: float = 300) -> None:
+        try:
+            self.proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            self.proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+        self.replies.close()
+        self._tmp.cleanup()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()

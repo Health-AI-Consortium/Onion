@@ -4,13 +4,18 @@ Two sites with different data. Runs in the nvflare env; the algorithms run with 
 vantage6 env's interpreter (ONION_V6_PYTHON, default .venv/bin/python), as set in the
 site config. Needs the MNIST partitions (python -m test.test_data.load_MNIST).
 
+Also the served job (``--serve``, PLAN.md phase 8): several envelopes, one Flare job.
+
 Run from the repo root: .venv-nvf/bin/python -m test.test_flare_job
 """
 import json
 import os
+import sys
 import tempfile
+import time
 from pathlib import Path
 
+from onion.bridge.flare import DEFAULT_JOB_SCRIPT, ServedJobScript
 from onion.flare.job import run
 import onion
 from onion.protocol import RESULT_KEY, Envelope, Mode
@@ -83,6 +88,26 @@ def main():
                                sub_rounds=2))
         assert out["sample_size"] == 2000 and set(out["metrics"]) == set(SITES), out.keys()
         print(f"mnist local, reduce (2 sub-rounds): per-site metrics {out['metrics']}", flush=True)
+
+        # served: one simulator job for several envelopes, as for a sub-central's rounds
+        t0 = time.monotonic()
+        with ServedJobScript([sys.executable, str(DEFAULT_JOB_SCRIPT)], len(SITES), ["--env", "sim"]) as served:
+            times = []
+            for i in range(3):
+                t = time.monotonic()
+                out = served.run(Envelope(method="echo", kwargs={"i": i}, package="examples.echo"))[RESULT_KEY]
+                assert out["sites"] == SITES and out["results"][0]["kwargs"] == {"i": i}, out
+                times.append(round(time.monotonic() - t, 1))
+            try:
+                served.run(Envelope(method="nope", package="examples.echo"))
+                raise AssertionError("expected RuntimeError")
+            except RuntimeError as e:
+                assert "nope" in str(e), e
+            out = served.run(Envelope(method="step", package="examples.echo", kwargs={"value": 0}, **reduce))
+            assert out["value"] == 5.0, out  # reduce works in a served job; a failed round didn't end it
+        assert served.proc.returncode == 0, served.proc.returncode
+        print(f"served: 5 envelopes (1 failing) in one simulator job, {time.monotonic() - t0:.0f} s in all; "
+              f"echo rounds {times} s", flush=True)
 
 
 if __name__ == "__main__":
