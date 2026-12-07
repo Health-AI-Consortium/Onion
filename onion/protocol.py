@@ -1,34 +1,22 @@
 """Wire format between layers.
 
-An :class:`Envelope` is what travels from a top-layer task to a bridge, and from
-the bridge to the lower-layer platform. It carries everything needed to run one
-v6-style function call ("run ``method(*args, **kwargs)`` from ``package`` /
-``image`` on every site below me") and nothing about the top layer's central
-logic.
+An :class:`Envelope` is what a bridge node sends to the network below it: one v6-style
+function call ("run ``method(*args, **kwargs)`` from ``package`` / ``image`` on the
+sites below me"), i.e. one round of a sub-central (:func:`onion.sub_central`). It
+carries nothing about the top layer's central logic.
 
-Bridge results travel back up wrapped by :func:`wrap_results`, so that the top
-layer can recognise and flatten them (see archive/PLAN.md, passthrough mode).
+The network below answers each envelope with one result per site, which only the
+sub-central sees; whatever the sub-central returns is the bridge's result for the top
+layer, an ordinary v6 result.
 """
 from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from enum import Enum
 from pathlib import Path
-from typing import Any
 
-# 2: reducer is a spec ({"ref", "kwargs"}), feedback added (phase 6)
-PROTOCOL_VERSION = 2
-
-# key under which a bridge result is wrapped
-RESULT_KEY = "__onion__"
-
-
-class Mode(str, Enum):
-    """How the bridge combines the results of the sites below it."""
-
-    PASSTHROUGH = "passthrough"  # return one result per site
-    REDUCE = "reduce"  # aggregate into a single result with ``reducer``, possibly over sub-rounds
+# 3: sub-central only; mode, reducer, feedback and sub_rounds are gone
+PROTOCOL_VERSION = 3
 
 
 @dataclass
@@ -39,32 +27,11 @@ class Envelope:
     # how to find the code: a docker image (prod) and/or an importable package (sim/dev)
     image: str | None = None
     package: str | None = None
-    mode: Mode = Mode.PASSTHROUGH
-    # REDUCE mode only (see onion.reduce):
-    # {"ref": "module:function", "kwargs": {...}}, called as fn(results, sites, **kwargs)
-    reducer: dict | None = None
-    # result key -> kwarg: what the reduced result feeds into the next sub-round
-    feedback: dict = field(default_factory=dict)
-    sub_rounds: int = 1
     version: int = PROTOCOL_VERSION
-
-    def __post_init__(self):
-        self.mode = Mode(self.mode)
-        if self.sub_rounds < 1:
-            raise ValueError("sub_rounds must be at least 1")
-        if self.mode is Mode.REDUCE:
-            if not isinstance(self.reducer, dict) or not isinstance(self.reducer.get("ref"), str):
-                raise ValueError('REDUCE mode requires a reducer {"ref": "module:function", "kwargs": {...}}')
-            if set(self.reducer) - {"ref", "kwargs"}:
-                raise ValueError(f"Unknown reducer fields: {sorted(set(self.reducer) - {'ref', 'kwargs'})}")
-        elif self.reducer or self.feedback or self.sub_rounds != 1:
-            raise ValueError("reducer, feedback and sub_rounds > 1 need REDUCE mode")
 
     # --- (de)serialisation ---------------------------------------------------
     def to_dict(self) -> dict:
-        d = asdict(self)
-        d["mode"] = self.mode.value
-        return d
+        return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Envelope":
@@ -89,7 +56,7 @@ class Envelope:
     # --- vantage6 interop ----------------------------------------------------
     @classmethod
     def from_v6_input(cls, input_: dict, image: str | None = None,
-                      package: str | None = None, **kwargs: Any) -> "Envelope":
+                      package: str | None = None) -> "Envelope":
         """Build an envelope from a vantage6 task input (``{"method", "args", "kwargs"}``)."""
         if "method" not in input_:
             raise ValueError("vantage6 task input has no 'method'")
@@ -99,33 +66,8 @@ class Envelope:
             kwargs=dict(input_.get("kwargs", {})),
             image=image,
             package=package,
-            **kwargs,
         )
 
     def to_v6_input(self) -> dict:
         """The vantage6 task input that runs this envelope's function call."""
         return {"method": self.method, "args": list(self.args), "kwargs": dict(self.kwargs)}
-
-
-# --- bridge results ----------------------------------------------------------
-
-def wrap_results(results: list, sites: list | None = None) -> dict:
-    """Wrap the per-site results of a bridge so the layer above can recognise them."""
-    if sites is not None and len(sites) != len(results):
-        raise ValueError("sites and results must have the same length")
-    return {RESULT_KEY: {"version": PROTOCOL_VERSION, "results": list(results), "sites": sites}}
-
-
-def is_bridge_result(result: Any) -> bool:
-    return isinstance(result, dict) and RESULT_KEY in result
-
-
-def flatten_results(results: list) -> list:
-    """Replace every wrapped bridge result by the per-site results it contains."""
-    flat = []
-    for result in results:
-        if is_bridge_result(result):
-            flat.extend(result[RESULT_KEY]["results"])
-        else:
-            flat.append(result)
-    return flat

@@ -1,4 +1,4 @@
-"""Opt-in sub-central: the user's own orchestration, one layer down (archive/PLAN.md phase 8).
+"""Sub-central: the user's own orchestration, one layer down.
 
 ::
 
@@ -10,25 +10,21 @@
     def local(df, config, model_weights=None): ...
 
 The decorator changes nothing about how ``local`` runs on a regular node. On a bridge
-node, the Onion entrypoint doesn't forward ``local`` to the network below; it runs
-``central`` there instead, in the bridge container, with the kwargs the top layer sent
+node, the Onion entrypoint runs ``central`` instead, in the bridge container, with the kwargs the top layer sent
 to ``local`` (merged with ``overrides``) and a stand-in client
 (:class:`onion.v6.sub_central.BridgeClient`): each ``client.task.create`` is one round
 on all sites of the lower network, and ``client.wait_for_results`` returns one result
 per site. Whatever ``central`` returns is the bridge's result, so it must look like
 what ``local`` returns: the top layer sees the whole lower network as one org.
 
-Unlike :func:`onion.reducible`, the logic is the user's own code and runs on the bridge
-node, not on the lower network's server; the user's code there sees every site's
-result (as the top layer does in passthrough mode). A function can be reducible or
-have a sub-central, not both.
+A bridge node only runs sub-centrals: a function the top layer sends to a bridge org
+must have one. The sub-central sees every site's result, in the bridge container on
+the bridge node; only its return value goes up to the top layer.
 """
 from __future__ import annotations
 
 import functools
 from typing import Any, Callable
-
-from onion.reducible import REDUCE_ATTR
 
 SUB_CENTRAL_ATTR = "__onion_sub_central__"
 
@@ -49,9 +45,6 @@ def sub_central(central: Callable, overrides: dict | None = None) -> Callable:
     settings = {"central": central, "overrides": dict(overrides or {})}
 
     def decorate(fn: Callable) -> Callable:
-        if getattr(fn, REDUCE_ATTR, None) is not None:
-            raise TypeError(f"{fn.__name__} is already onion.reducible; use one of the two")
-
         @functools.wraps(fn)  # keeps other decorators' markers, e.g. @data's
         def wrapper(*args, **kwargs):
             return fn(*args, **kwargs)

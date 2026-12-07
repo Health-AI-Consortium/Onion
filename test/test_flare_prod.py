@@ -5,12 +5,11 @@ workspace; ports 8002/8003 must be free), and stops it at the end. The bridge ru
 prod mode (``ProdEnv``) with the POC admin startup kit, i.e. the same path as a real
 deployment: one Flare job per bridge call.
 
-- Passthrough, reduce, and a failing round through the real entrypoint as bridge node.
-- A sub-central (phase 8): its rounds run in one served Flare job (app commands), which
-  the bridge stops at the end.
+- A sub-central through the real entrypoint as bridge node: its rounds run in one
+  served Flare job (app commands), which the bridge stops at the end. Also a round
+  that fails on the sites.
 - The full chain (mocked top-level v6 → the real entrypoint as bridge node → POC):
-  a 3-round MNIST central, passthrough, reduce and sub-central; one Flare job per
-  top-level round.
+  a 3-round MNIST central with a sub-central; one Flare job per top-level round.
 
 Run from the repo root (vantage6 env): python -m test.test_flare_prod   (~5 min)
 """
@@ -24,7 +23,6 @@ import tempfile
 import time
 from pathlib import Path
 
-from onion.protocol import RESULT_KEY
 from onion.v6.mock import node_bridge, run_as_node
 from test.test_mnist_v6_central_flare import MAX_SAMPLES, PARTITIONS, run_central
 
@@ -104,52 +102,44 @@ def bridge_env(poc: Poc) -> dict:
 
 
 def test_bridge_calls(poc: Poc):
-    t0 = time.monotonic()
-    run = run_as_node("examples.echo", {"method": "echo", "kwargs": {"x": 1}}, bridge_env(poc))
-    assert run.returncode == 0, run.log[-2000:]
-    out = run.output[RESULT_KEY]
-    assert out["sites"] == SITES and out["results"][0]["kwargs"] == {"x": 1}, out
-    print(f"passthrough: ok, {time.monotonic() - t0:.1f} s for one Flare job", flush=True)
-
-    # reduce: examples.echo.step, ECHO_N = 1 and 3, 2 sub-rounds in one job -> 5.0
-    run = run_as_node("examples.echo", {"method": "step", "kwargs": {"value": 0}}, bridge_env(poc))
-    assert run.returncode == 0 and run.output["value"] == 5.0 and run.output["n"] == 4, run.log[-2000:]
-    print("reduce: ok", flush=True)
-
-    run = run_as_node("examples.echo", {"method": "nope"}, bridge_env(poc))
-    assert run.returncode != 0 and "nope" in run.log, run.log[-2000:]
-    print("failing round: reported to the bridge run", flush=True)
-
-    jobs = poc.jobs()
-    assert len(jobs) == 3 and all(j["status"].startswith("FINISHED") for j in jobs), jobs
-
     # sub-central (examples.echo.walk): 2 rounds, ECHO_N = 1 and 3 -> 5.0, one Flare job
     t0 = time.monotonic()
     run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0}}, bridge_env(poc))
     assert run.returncode == 0, run.log[-2000:]
     assert run.output == {"value": 5.0, "n": 4, "rounds": 2, "sites": 2}, run.output
     jobs = poc.jobs()
-    assert len(jobs) == 4 and all(j["status"].startswith("FINISHED") for j in jobs), jobs  # stopped by the bridge
+    assert len(jobs) == 1 and jobs[0]["status"].startswith("FINISHED"), jobs  # stopped by the bridge
     print(f"sub-central: 2 rounds in 1 Flare job, {time.monotonic() - t0:.1f} s", flush=True)
+
+    # a round fails on the sites: reported to the bridge run, the job still stopped
+    run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": "x"}}, bridge_env(poc))
+    assert run.returncode != 0 and "examples.echo.walk" in run.log, run.log[-2000:]
+    jobs = poc.jobs()
+    assert len(jobs) == 2 and all(j["status"].startswith("FINISHED") for j in jobs), jobs
+    print("failing round: reported to the bridge run", flush=True)
+
+    # a method without a sub-central: refused before any Flare job starts
+    run = run_as_node("examples.echo", {"method": "echo"}, bridge_env(poc))
+    assert run.returncode != 0 and "has no @onion.sub_central" in run.log, run.log[-2000:]
+    assert len(poc.jobs()) == 2, poc.jobs()
+    print("method without a sub-central: refused", flush=True)
 
 
 def test_central(poc: Poc):
-    """Full chain: a 3-round top-level central (passthrough, reduce, sub-central) on the deployment."""
-    for package in ("examples.mnist", "examples.mnist_reduce", "examples.mnist_sub_central"):
-        n_jobs = len(poc.jobs())
-        old = os.environ.get("DATA_PATH")
-        os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")
-        t0 = time.monotonic()
-        try:
-            result = run_central(node_bridge(bridge_env(poc)), num_rounds=3, package=package)
-        finally:
-            os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
-        assert result["sample_size"] == 3 * MAX_SAMPLES, result["sample_size"]
-        assert len(poc.jobs()) == n_jobs + 3, poc.jobs()  # one Flare job per top-level round
-        final = result["metrics"]["round 2"]
-        print(f"central ({package}): 3 rounds, 3 Flare jobs, {time.monotonic() - t0:.0f} s; "
-              f"final round clients: {list(final)}", flush=True)
-
+    """Full chain: a 3-round top-level central, the bridge node runs a sub-central on the deployment."""
+    n_jobs = len(poc.jobs())
+    old = os.environ.get("DATA_PATH")
+    os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")
+    t0 = time.monotonic()
+    try:
+        result = run_central(node_bridge(bridge_env(poc)), num_rounds=3)
+    finally:
+        os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
+    assert result["sample_size"] == 3 * MAX_SAMPLES, result["sample_size"]
+    assert len(poc.jobs()) == n_jobs + 3, poc.jobs()  # one Flare job per top-level round
+    final = result["metrics"]["round 2"]
+    print(f"central (examples.mnist_sub_central): 3 rounds, 3 Flare jobs, {time.monotonic() - t0:.0f} s; "
+          f"final round clients: {list(final)}", flush=True)
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="onion-poc-") as tmp:

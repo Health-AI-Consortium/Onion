@@ -1,16 +1,17 @@
-"""Running a sub-central on a bridge node (:func:`onion.sub_central`, archive/PLAN.md phase 8).
+"""Running a sub-central on a bridge node (:func:`onion.sub_central`).
 
 :class:`BridgeClient` stands in for vantage6's ``AlgorithmClient``: the parts a
 ``central`` uses to run rounds, mapped onto the network below the bridge. A round runner
-(``run_round(envelope) -> bridge result``) does the actual work, e.g.
-``FlareBridge.rounds()``, which keeps one Flare job for all rounds of a bridge call.
+(``run_round(envelope) -> {"results": [...], "sites": [...]}``, one result per site)
+does the actual work, e.g. ``FlareBridge.rounds()``, which keeps one Flare job for all
+rounds of a bridge call.
 """
 from __future__ import annotations
 
 import importlib
 from typing import Any, Callable
 
-from onion.protocol import Envelope, flatten_results
+from onion.protocol import Envelope
 from onion.sub_central import merge, sub_central_settings
 
 RoundRunner = Callable[[Envelope], Any]
@@ -33,10 +34,9 @@ class BridgeClient:
     - ``task.create(input_, organizations, ...)``: runs ``input_`` (a function of the
       same package) as one round on all sites below the bridge, and blocks until it's
       done. ``organizations`` (top-layer ids) is ignored: the lower network's sites
-      take part, whichever they are. Envelopes are made as for the top layer, so a
-      :func:`onion.reducible` function is reduced on the lower network's server.
+      take part, whichever they are.
     - ``wait_for_results(task_id)`` / ``result.from_task(task_id)``: one result per
-      site (or the reduced result).
+      site.
     - ``task.get(task_id)``: the task, ``status`` completed.
 
     Anything else raises ``NotImplementedError``.
@@ -71,8 +71,7 @@ class BridgeClient:
                 raise ValueError("task input without a method")
             task_id = len(self.parent.tasks) + 1
             envelope = make_envelope(input_, self.parent.package, self.parent.image)
-            output = self.parent.run_round(envelope)
-            self.parent.results[task_id] = flatten_results([output])
+            self.parent.results[task_id] = list(self.parent.run_round(envelope)["results"])
             task = {"id": task_id, "name": name, "description": description, "status": "completed"}
             self.parent.tasks[task_id] = task
             return dict(task)

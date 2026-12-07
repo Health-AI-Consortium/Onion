@@ -2,13 +2,11 @@
 
 - ``echo``: returns its arguments and some of the environment it ran in.
 - ``describe``: a ``@data`` function; returns the shape of the dataframe it got.
-- ``step``: reducible (FedAvg of ``value`` by ``n``, fed back for 2 sub-rounds), for
-  testing Onion's reduce mode with numbers that are easy to check: a site with
-  ``ECHO_N=n`` returns ``{"value": value + n, "n": n}``.
-- ``walk``: the same as ``step``, but with a sub-central (``walk_central``, a plain
-  function: weighted mean of ``value`` by ``n`` over ``rounds`` rounds), which runs on
-  a bridge node; for testing Onion's sub-central mode. Its result also says how many
-  rounds ran on how many sites.
+- ``walk``: has a sub-central (``walk_central``, a plain function: weighted mean of
+  ``value`` by ``n`` over ``rounds`` rounds), which runs on a bridge node; for testing
+  Onion's sub-centrals with numbers that are easy to check: a site with ``ECHO_N=n``
+  returns ``{"value": value + n, "n": n}``. Its result also says how many rounds ran
+  on how many sites. A non-numeric ``value`` makes the sites fail.
 """
 import os
 
@@ -24,12 +22,6 @@ def echo(**kwargs):
 @data(1)
 def describe(df):
     return {"rows": int(len(df)), "columns": sorted(df.columns.tolist())}
-
-
-@onion.reducible(reduce=onion.fedavg(weights="value", by="n"), feedback={"value": "value"}, sub_rounds=2)
-def step(value: float = 0):
-    n = int(os.environ.get("ECHO_N", 1))
-    return {"value": value + n, "n": n, "data_path": os.environ.get("DATA_PATH")}
 
 
 def walk_central(client, value: float = 0, rounds: int = 1):

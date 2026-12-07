@@ -14,7 +14,7 @@ import pandas as pd
 from vantage6.algorithm.tools.mock_client import MockAlgorithmClient
 
 from onion.flare.executor import encode_env_value
-from onion.protocol import Envelope, flatten_results
+from onion.protocol import Envelope
 from onion.v6.entrypoint import make_envelope
 
 # runs an envelope on the network below a bridge org and returns that org's result
@@ -80,17 +80,13 @@ class MockClient(MockAlgorithmClient):
     - ``bridges`` maps organisation ids to a :data:`Bridge`. Tasks for those orgs don't
       run the method locally; the task input is turned into an :class:`Envelope` and
       handed to the bridge, as :mod:`onion.v6.entrypoint` does on a bridge node (every
-      method). Use :func:`node_bridge` to run the real entrypoint as a bridge node.
-    - ``wait_for_results`` flattens wrapped bridge results (passthrough mode), as the
-      entrypoint does in the central container.
+      method); its return value is that org's result. Use :func:`node_bridge` to run
+      the real entrypoint as a bridge node.
     """
 
     def __init__(self, *args, bridges: dict[int, Bridge] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.bridges = dict(bridges or {})
-
-    def wait_for_results(self, task_id: int, interval: float = 1) -> list:
-        return flatten_results(super().wait_for_results(task_id, interval))
 
     class Task(MockAlgorithmClient.Task):
         def create(self, input_: dict, organizations: list, collaboration: int = None,

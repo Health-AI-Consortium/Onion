@@ -4,8 +4,9 @@ The entrypoint runs as a subprocess, set up the way a vantage6 node starts an al
 (``onion.v6.mock.run_as_node``). On the bridge node, a fake job script (run by a fake
 ``ONION_NVFLARE_PYTHON``, same protocol as the real one) stands in for the Flare
 network: it runs each envelope on two pretend sites. The real Flare path is covered by
-``test.test_mnist_v6_central_flare``. Also: sub-centrals (``onion.sub_central``) on a
-bridge node, and the protocol between bridge and job script (fake script).
+``test.test_mnist_v6_central_flare``. A bridge node only runs sub-centrals
+(``onion.sub_central``). Also: the stand-in client, and the protocol between bridge and
+job script (fake script).
 
 Run from the repo root (vantage6 env): python -m test.test_bridge
 """
@@ -17,9 +18,8 @@ from pathlib import Path
 
 import onion
 from onion.bridge.flare import FlareBridge, ServedJobScript
-from onion.protocol import RESULT_KEY, Envelope, wrap_results
+from onion.protocol import Envelope
 from onion.sub_central import merge
-from onion.v6.entrypoint import install_flattening
 from onion.v6.mock import run_as_node
 from onion.v6.sub_central import BridgeClient, run_sub_central
 
@@ -30,7 +30,7 @@ IMAGE = "registry.example.org/onion/echo:1"
 # logs every envelope (and its job's pid) to FAKE_JOB_LOG if set
 FAKE_SERVE_SCRIPT = '''
 import argparse, importlib, json, os, sys
-from onion.protocol import Envelope, wrap_results
+from onion.protocol import Envelope
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--n_clients", type=int)
@@ -48,7 +48,7 @@ for line in sys.stdin:
     try:
         fn = getattr(importlib.import_module(envelope.package), envelope.method)
         sites = [f"site-{i + 1}" for i in range(args.n_clients)]
-        result = wrap_results([fn(*envelope.args, **envelope.kwargs) for _ in sites], sites)
+        result = {"results": [fn(*envelope.args, **envelope.kwargs) for _ in sites], "sites": sites}
         open(request["output"], "w").write(json.dumps(result))
         reply = {"ok": True}
     except Exception as e:
@@ -105,38 +105,36 @@ def test_entrypoint():
         assert run.returncode == 0, run.log
         assert run.output == {"kwargs": {"weights": [0.5, 1.5]}, "data_path": None}, run.output
 
-        # bridge node: runs a job on the network below, returns the wrapped per-site results.
-        # FAKE_JOB_LOG reaches the job script decoded: the bridge decodes the node's env vars.
-        run = run_as_node("examples.echo", input_, bridge_env, token=token)
-        assert run.returncode == 0, run.log
-        assert run.output[RESULT_KEY]["sites"] == SITES, run.output
-        assert run.output[RESULT_KEY]["results"][0]["kwargs"] == {"weights": [0.5, 1.5]}, run.output
-        (envelope,) = jobs()
-        assert (envelope["package"], envelope["image"], envelope["method"]) == ("examples.echo", IMAGE, "echo")
-
-        # every method goes to the network below, also an @algorithm_client one
-        run = run_as_node("examples.mnist", {"method": "central", "kwargs": {"config": {}}}, bridge_env)
-        assert [e["method"] for e in jobs()] == ["central"], run.log
-
-        # the job fails: the run fails, with the reason in the log
-        run = run_as_node("examples.echo", {"method": "nope"}, bridge_env)
-        assert run.returncode != 0 and run.output is None, run.returncode
-        assert "site-1" in run.log and "nope" in run.log, run.log
-        jobs()
+        # bridge node: a method without a sub-central fails, before any job starts. Also a
+        # @algorithm_client one: a bridge node only bridges.
+        for package, bad_input in (("examples.echo", input_),
+                                   ("examples.mnist", {"method": "central", "kwargs": {"config": {}}})):
+            run = run_as_node(package, bad_input, bridge_env, token=token)
+            assert run.returncode != 0 and run.output is None, run.returncode
+            assert "has no @onion.sub_central" in run.log, run.log
+            assert jobs() == [], "no job for a method without a sub-central"
 
         # sub-central (examples.echo.walk): walk_central runs on the bridge node, its 2 rounds
-        # run below in one job; ECHO_N unset: n=1
+        # run below in one job; ECHO_N unset: n=1. FAKE_JOB_LOG reaches the job script
+        # decoded: the bridge decodes the node's env vars.
         run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0}}, bridge_env, token=token)
         assert run.returncode == 0, run.log
         assert run.output == {"value": 2.0, "n": 2, "rounds": 2, "sites": 2}, run.output
         walk_rounds = jobs()
         assert [e["method"] for e in walk_rounds] == ["walk", "walk"], walk_rounds
         assert len({e["job"] for e in walk_rounds}) == 1, walk_rounds  # one job for both rounds
+        assert all((e["package"], e["image"]) == ("examples.echo", IMAGE) for e in walk_rounds), walk_rounds
         assert "sub-central examples.echo.walk_central" in run.log, run.log
+
+        # a round fails on the sites: the run fails, with the reason in the log
+        run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": "x"}}, bridge_env)
+        assert run.returncode != 0 and run.output is None, run.returncode
+        assert "site-1" in run.log and "TypeError" in run.log, run.log
+        jobs()
 
         # misconfigured bridge node (sim without a number of sites): fails, says why
         bad_env = {k: v for k, v in bridge_env.items() if k != "ONION_FLARE_N_CLIENTS"}
-        run = run_as_node("examples.echo", input_, bad_env)
+        run = run_as_node("examples.echo", {"method": "walk"}, bad_env)
         assert run.returncode != 0 and "ONION_FLARE_N_CLIENTS" in run.log, run.log
     print("entrypoint (regular and bridge node): ok", flush=True)
 
@@ -166,25 +164,24 @@ def test_sub_central():
     def run_round(envelope: Envelope):
         rounds.append(envelope)
         import examples.echo as echo
-        return wrap_results([getattr(echo, envelope.method)(**envelope.kwargs) for _ in sites], sites)
+        return {"results": [getattr(echo, envelope.method)(**envelope.kwargs) for _ in sites], "sites": sites}
 
     result = run_sub_central("examples.echo", {"method": "walk", "kwargs": {"value": 1, "rounds": 5}}, run_round)
     assert result["rounds"] == 2 and len(rounds) == 2, result  # overrides win over the top layer's kwargs
     assert rounds[0].kwargs == {"value": 1} and rounds[0].package == "examples.echo", rounds[0]
 
     client = BridgeClient("examples.echo", run_round)
-    task = client.task.create(input_={"method": "step"}, organizations=[1, 2])
-    (reduced_envelope,) = rounds[-1:]
-    assert reduced_envelope.mode is onion.Mode.REDUCE  # a reducible function is reduced below
+    task = client.task.create(input_={"method": "echo", "kwargs": {"i": 1}}, organizations=[1, 2])
     assert client.task.get(task["id"])["status"] == "completed"
-    assert len(client.wait_for_results(task["id"])) == len(sites)
+    results = client.wait_for_results(task["id"])
+    assert len(results) == len(sites) and results[0]["kwargs"] == {"i": 1}, results
+    assert client.result.from_task(task["id"]) == results
     expect(NotImplementedError, lambda: client.organization.list())
     expect(NotImplementedError, lambda: client.task.kill(1))
     expect(ValueError, lambda: client.task.create(input_={}))  # no method
     expect(ValueError, lambda: run_sub_central("examples.echo", {"method": "echo"}, run_round))
 
-    expect(TypeError, lambda: onion.reducible(reduce=onion.total())(onion.sub_central(len)(lambda: 0)))
-    expect(TypeError, lambda: onion.sub_central(len)(onion.reducible(reduce=onion.total())(lambda: 0)))
+    expect(TypeError, lambda: onion.sub_central("central"))  # not a function
     assert merge({"config": {"a": 1, "b": 2}, "x": 1}, {"config": {"b": 3}}) == {"config": {"a": 1, "b": 3}, "x": 1}
     print("sub-central (stand-in client): ok", flush=True)
 
@@ -195,11 +192,11 @@ def test_served_job_script():
         script.write_text(FAKE_SERVE_SCRIPT)
         with ServedJobScript([sys.executable, str(script)], len(SITES)) as served:
             out = served.run(Envelope(method="echo", package="examples.echo", kwargs={"i": 1}))
-            assert out[RESULT_KEY]["sites"] == SITES and out[RESULT_KEY]["results"][0]["kwargs"] == {"i": 1}
+            assert out["sites"] == SITES and out["results"][0]["kwargs"] == {"i": 1}
             e = expect(RuntimeError, lambda: served.run(Envelope(method="nope", package="examples.echo")))
             assert "nope" in str(e), e
             out = served.run(Envelope(method="echo", package="examples.echo", kwargs={"i": 2}))  # still serving
-            assert out[RESULT_KEY]["results"][1]["kwargs"] == {"i": 2}
+            assert out["results"][1]["kwargs"] == {"i": 2}
         assert served.proc.returncode == 0  # ended at EOF
 
         import os
@@ -214,23 +211,8 @@ def test_served_job_script():
     print("served job script protocol: ok", flush=True)
 
 
-def test_flattening():
-    from vantage6.algorithm.client import AlgorithmClient
-
-    original = AlgorithmClient.Result.from_task
-    AlgorithmClient.Result.from_task = lambda self, task_id: [{"org": 0}, wrap_results([{"s": 1}, {"s": 2}], SITES)]
-    try:
-        install_flattening()
-        install_flattening()  # idempotent
-        assert AlgorithmClient.Result.from_task(None, 1) == [{"org": 0}, {"s": 1}, {"s": 2}]
-    finally:
-        AlgorithmClient.Result.from_task = original
-    print("result flattening: ok", flush=True)
-
-
 if __name__ == "__main__":
     test_entrypoint()
     test_bridge_settings()
     test_sub_central()
     test_served_job_script()
-    test_flattening()

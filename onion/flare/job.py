@@ -4,11 +4,10 @@
         [--env sim | --env prod --startup_kit <admin kit dir> [--username <admin>]]
 
 Starts one Flare job (:mod:`onion.flare.serve`) on the first request read from stdin and
-runs every envelope sent to it as one round, until EOF. Each round's bridge result: in
-passthrough mode one result per site (:func:`onion.protocol.wrap_results`); in reduce
-mode the reduced result as is (the layer above sees one result, as from one site). If
-any site (or the server) fails, that round's reply is ``{"error": ...}``. Runs in the
-nvflare environment.
+runs every envelope sent to it as one round, until EOF. Each round's result is
+``{"results": [...], "sites": [...]}``, one result per site. If any site (or the
+server) fails, that round's reply is ``{"error": ...}`` instead. Runs in the nvflare
+environment.
 
 - ``--env sim`` (default): Flare simulator with ``n_clients`` sites.
 - ``--env prod``: submits the job to a running Flare deployment with the admin startup
@@ -19,8 +18,6 @@ import os
 import sys
 from pathlib import Path
 
-from onion.protocol import wrap_results
-
 
 def default_username(startup_kit: str) -> str:
     """A Flare admin kit's directory is named after its user, e.g. ``lead@nvidia.com``."""
@@ -28,13 +25,11 @@ def default_username(startup_kit: str) -> str:
     return name if "@" in name else "admin@nvidia.com"
 
 
-def bridge_result(output: dict):
-    """The controller's output as the bridge's result (or ``RuntimeError``)."""
+def bridge_result(output: dict) -> dict:
+    """A round's controller output as its result for the bridge (or ``RuntimeError``)."""
     if output["errors"]:
-        raise RuntimeError("Flare job failed: " + "; ".join(f"{k}: {v}" for k, v in output["errors"].items()))
-    if output["mode"] == "reduce":
-        return output["reduced"]
-    return wrap_results(output["results"], sites=output["sites"])
+        raise RuntimeError("; ".join(f"{k}: {v}" for k, v in output["errors"].items()))
+    return {"results": output["results"], "sites": output["sites"]}
 
 
 def main() -> int:

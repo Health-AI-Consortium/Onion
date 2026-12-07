@@ -10,21 +10,19 @@ picks up from there. The numbers P1–P9 refer to the to-do list in
 
 - [x] Plan written (2026-12-07)
 - [x] Phase 0: leftover direct actions from the concern review (S8, D5, D12); one Flare job path (2026-12-07)
-- [ ] Phase 1: sub-central only (P1)
+- [x] Phase 1: sub-central only (P1) (2026-12-07)
 - [ ] Phase 2: site selection in the stand-in client (P3)
 - [ ] Phase 3: v6-compatible allowlists (P6)
 - [ ] Phase 4: runner hardening (P7)
 
 Backlog, in no particular order: P2, P4, P5, P8, P9 (see "Backlog").
 
-## Decision needed before phase 1
+## Decided before phase 1
 
-**D10: should per-site results be allowed to leave the Flare server?** Once reduce mode
-is gone, a sub-central sees every site's result in the bridge container, on the v6
-bridge node. A Flare network that requires "no per-site result leaves our server"
-would have no option left. The bridge node holds a Flare kit, so it is arguably
-part of that network already. *Recommendation: accept this, and write it down in
-the README as a known property.*
+**D10 (2026-12-07): per-site results may leave the Flare server.** Once reduce mode is
+gone, a sub-central sees every site's result in the bridge container, on the v6 bridge
+node. That is accepted, and the README says so: a Flare network that requires "no
+per-site result leaves our server" can't join this way.
 
 ## Phase 0: leftover direct actions
 
@@ -115,6 +113,29 @@ method without one fails with a clear error, for example: "`pkg.local` has no
 - `test_flare_job`: served job with echo rounds and a failing round;
 - `test_mnist_v6_central_flare`: full chain in SimEnv;
 - `test_flare_prod`: walk and MNIST central on a local deployment.
+
+### Status after phase 1 (2026-12-07)
+
+- Done as planned. Protocol 3: `Envelope{method, args, kwargs, image, package,
+  version}`. A served round's result is `{"results": [...], "sites": [...]}`, and only
+  the stand-in client reads it.
+- A bridge node runs only sub-centrals. Anything else, including a `central` sent to
+  the bridge org, fails before a Flare job starts, with an error that says to add
+  `@onion.sub_central`. The central container runs plain `wrap_algorithm()`.
+- Removed: `onion/reduce.py`, `onion/reducible.py`, `Mode`, the bridge-result
+  helpers, flattening (entrypoint and `MockClient`), the controller's reduce path,
+  `examples/mnist_reduce`, `echo.step` and `test/test_reduce.py`. The failing-round
+  tests now use `walk` with a non-numeric `value`.
+- `onion` now only exports `Envelope` and `sub_central`.
+- Tests pass:
+  - CI tests and lint;
+  - `test_flare_job` (5 envelopes in one simulator job, 29 s);
+  - full `test_mnist_v6_central_flare`;
+  - `test_flare_prod`: walk takes 23 s for 2 rounds in one job; a failing round is
+    reported; a method without a sub-central is refused before any job; the 3-round
+    MNIST central uses 3 jobs.
+  - `test_mnist_v6_central_flare --docker`: the full chain with docker on the sites,
+    run with a sub-central for the first time.
 
 ## Phase 2: site selection in the stand-in client (P3)
 

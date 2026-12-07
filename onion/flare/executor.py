@@ -36,8 +36,7 @@ from typing import Any
 from onion.flare.site import Database, SiteConfig, load_site_config
 from onion.protocol import Envelope
 
-# FLModel.meta keys (not to be confused with onion.protocol.RESULT_KEY, which wraps
-# a bridge's results for the layer above)
+# FLModel.meta keys
 ENVELOPE_META_KEY = "onion_envelope"
 RESULT_META_KEY = "onion_result"
 ERROR_META_KEY = "onion_error"
