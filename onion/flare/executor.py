@@ -149,7 +149,9 @@ def _run_docker(envelope: Envelope, site: SiteConfig, run_dir: Path) -> subproce
                    f"{CONTAINER_RUN_DIR}/output.json", f"{CONTAINER_RUN_DIR}/token")
     env_file = run_dir.parent / "algorithm.env"  # outside the mounted run dir
     env_file.write_text("".join(f"{k}={encode_env_value(v)}\n" for k, v in env.items()))
-    # the image may run as any user: it must be able to write its output
+    # the image may run as any user: it must be able to write its output. Other local
+    # users still can't get in: run_dir sits inside a TemporaryDirectory, which is 0o700
+    # and owned by the Flare client user. The docker daemon (root) does the bind mount.
     run_dir.chmod(0o733)
     return subprocess.run(docker_command(envelope, site, run_dir, env_file, mounts),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

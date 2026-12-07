@@ -1,29 +1,24 @@
 """OnionController: generic Flare server workflow for Onion envelopes.
 
-Sends an envelope to all sites (in ``FLModel.meta``), waits for them, and writes the
-outcome to ``OUTPUT_FILE`` in the job's run directory, which is part of the job
-result::
+Runs envelopes one at a time as they arrive, for one bridge call (one or more rounds,
+e.g. a sub-central's; see :mod:`onion.flare.serve`). Each envelope is sent to all sites
+(in ``FLModel.meta``); the controller waits for them, and the round's output is::
 
     {"mode": "passthrough", "results": [...], "sites": [...], "errors": {"site-x": "..."}}
     {"mode": "reduce", "reduced": ..., "sites": [...], "sub_rounds": n, "errors": {...}}
 
-Two ways to run:
+Envelopes arrive
 
-- **One envelope** (``envelope_file`` set): runs it, writes the output, ends.
-- **Served** (``envelope_file=None``): runs envelopes one at a time as they arrive,
-  for a bridge call with several rounds (a sub-central, PLAN.md phase 8; see
-  :mod:`onion.flare.serve`). They arrive
+- as Flare app commands (deployments; they time out after a few seconds, so they
+  only queue and report): ``onion.submit`` ``{"envelope": {...}}`` → ``{"round": id}``,
+  ``onion.status`` ``{"round": id}`` → ``{"status": "queued"|"running"|"done",
+  "output"?}``, ``onion.stop``;
+- or, with ``inbox`` (the simulator, which has no admin interface; same machine as
+  the bridge): as ``<id>.envelope.json`` files in that directory; the output goes to
+  ``<id>.output.json``, and a ``STOP`` file ends the job.
 
-  - as Flare app commands (deployments; they time out after a few seconds, so they
-    only queue and report): ``onion.submit`` ``{"envelope": {...}}`` → ``{"round": id}``,
-    ``onion.status`` ``{"round": id}`` → ``{"status": "queued"|"running"|"done",
-    "output"?}``, ``onion.stop``;
-  - or, with ``inbox`` (the simulator, which has no admin interface; same machine as
-    the bridge): as ``<id>.envelope.json`` files in that directory; the output goes to
-    ``<id>.output.json``, and a ``STOP`` file ends the job.
-
-  The job also ends after ``idle_timeout`` seconds without envelopes (e.g. when the
-  bridge died without stopping it).
+The job also ends after ``idle_timeout`` seconds without envelopes (e.g. when the
+bridge died without stopping it).
 
 Per envelope:
 
@@ -31,8 +26,8 @@ Per envelope:
 - Reduce: ``envelope.sub_rounds`` rounds; after each, the envelope's reducer combines
   the sites' results here on the server (:mod:`onion.reduce`; only reducers this
   server allows), and ``envelope.feedback`` carries the reduced result into the next
-  round's kwargs. Only the reduced result leaves the server. A failing site stops
-  the job (no partial reduce).
+  round's kwargs. Only the reduced result leaves the server. A failing site fails
+  that envelope (no partial reduce).
 """
 import json
 import os
@@ -63,21 +58,14 @@ class SiteErrors(RuntimeError):
 
 
 class OnionController(ModelController):
-    def __init__(self, envelope_file: str | None = None, timeout: int = 0, idle_timeout: int = 600,
-                 inbox: str | None = None):
+    def __init__(self, timeout: int = 0, idle_timeout: int = 600, inbox: str | None = None):
         """
         Args:
-            envelope_file: the envelope JSON. A relative path is looked up in the server
-                app's ``custom`` directory, where ``OnionRecipe`` ships it with the job
-                (so large arguments such as model weights stay out of the job config).
-                None: served (see the module docs).
             timeout: seconds to wait for the sites in each round; 0 waits forever.
-            idle_timeout: served: end the job after this many seconds without envelopes
-                (0: never).
-            inbox: served: take envelopes from this directory instead of app commands.
+            idle_timeout: end the job after this many seconds without envelopes (0: never).
+            inbox: take envelopes from this directory instead of app commands.
         """
         super().__init__(persistor_id="")  # no model to load or save
-        self.envelope_file = envelope_file
         self.timeout = timeout
         self.idle_timeout = idle_timeout
         self.inbox = inbox
@@ -85,12 +73,6 @@ class OnionController(ModelController):
         self._rounds: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()
-
-    def _load_envelope(self) -> Envelope:
-        path = Path(self.envelope_file)
-        if not path.is_absolute():
-            path = Path(self.get_app_dir()) / "custom" / path
-        return Envelope.load(path)
 
     def _run_round(self, envelope: Envelope, sites: list[str]) -> tuple[list, list, dict]:
         """Send ``envelope`` to ``sites``; return (results, sites that replied, errors)."""
@@ -152,18 +134,7 @@ class OnionController(ModelController):
         path.write_text(json.dumps(output))
         self.info(f"Wrote {output.get('mode')} output ({len(output.get('errors', {}))} errors) to {path}")
 
-    def run(self):
-        if self.envelope_file is None:
-            return self._serve()
-        try:
-            envelope = self._load_envelope()
-        except Exception as e:
-            output = {"mode": None, "sites": [], "errors": {"server": f"{type(e).__name__}: {e}"}}
-        else:
-            output = self._execute(envelope)
-        self._write_output(output)
-
-    # --- served ---------------------------------------------------------------
+    # --- serving --------------------------------------------------------------
 
     def _enqueue(self, envelope: Envelope, round_id: str | None = None) -> str:
         round_id = round_id or uuid.uuid4().hex
@@ -213,7 +184,7 @@ class OnionController(ModelController):
         tmp.write_text(json.dumps(output))
         os.replace(tmp, Path(self.inbox) / f"{round_id}.output.json")
 
-    def _serve(self) -> None:
+    def run(self) -> None:
         if self.inbox is None:
             for topic, handler in ((SUBMIT, self._on_submit), (STATUS, self._on_status), (STOP, self._on_stop)):
                 self.engine.register_app_command(topic, handler)

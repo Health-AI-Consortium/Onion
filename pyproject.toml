@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = [
+dependencies = []
+
+[project.optional-dependencies]
+# the MNIST examples (examples.mnist*)
+examples = [
     "torch>=2.14.0",
     "kagglehub>=1.0.2",
 ]
@@ -17,7 +21,7 @@ vantage6 = [
     "vantage6-algorithm-store==4.15.3",
     "vantage6-algorithm-tools==4.15.3",
 ]
-nvflare = ["nvflare>=2.9.1"]
+nvflare = ["nvflare==2.9.1"]  # the bridge image's second venv is built from this group
 dev = [
     "flake8>=7.4.0",
 ]

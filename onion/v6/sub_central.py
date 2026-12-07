@@ -1,4 +1,4 @@
-"""Running a sub-central on a bridge node (:func:`onion.sub_central`, PLAN.md phase 8).
+"""Running a sub-central on a bridge node (:func:`onion.sub_central`, archive/PLAN.md phase 8).
 
 :class:`BridgeClient` stands in for vantage6's ``AlgorithmClient``: the parts a
 ``central`` uses to run rounds, mapped onto the network below the bridge. A round runner

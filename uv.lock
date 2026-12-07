@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32' and extra != 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6'",
@@ -331,8 +331,8 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", version = "3.11", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' and implementation_name != 'PyPy' and (extra == 'group-5-onion-nvflare' or extra == 'group-5-onion-vantage6') or extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6'" },
-    { name = "pycparser", version = "3.12", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and implementation_name != 'PyPy' and (extra == 'group-5-onion-nvflare' or extra == 'group-5-onion-vantage6') or extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6'" },
+    { name = "pycparser", version = "3.11", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and implementation_name != 'PyPy' and extra == 'group-5-onion-nvflare') or (python_full_version < '3.11' and implementation_name != 'PyPy' and extra == 'group-5-onion-vantage6') or (python_full_version >= '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (implementation_name == 'PyPy' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pycparser", version = "3.12", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and implementation_name != 'PyPy' and extra == 'group-5-onion-nvflare') or (python_full_version >= '3.11' and implementation_name != 'PyPy' and extra == 'group-5-onion-vantage6') or (python_full_version < '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (implementation_name == 'PyPy' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -642,8 +642,8 @@ dependencies = [
     { name = "jinja2-ansible-filters" },
     { name = "packaging" },
     { name = "pathspec" },
-    { name = "platformdirs", version = "4.12.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "platformdirs", version = "4.14.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "platformdirs", version = "4.12.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "platformdirs", version = "4.14.5", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
     { name = "plumbum" },
     { name = "pydantic" },
     { name = "pygments" },
@@ -822,9 +822,9 @@ resolution-markers = [
     "python_full_version < '3.11' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "mccabe" },
-    { name = "pycodestyle" },
-    { name = "pyflakes", version = "4.0.3", source = { registry = "https://pypi.org/simple" } },
+    { name = "mccabe", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pycodestyle", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pyflakes", version = "4.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c2/94/85870fc02dfe4ab0885c440e7e41f6a986b10e43eca6717e90f8ce1215cc/flake8-7.4.1.tar.gz", hash = "sha256:84ea5afcaf344487b0ea5baaebb8100f4cfaebc01f755998f75876664029f587", size = 47897, upload-time = "2026-09-23T12:21:59.283Z" }
 wheels = [
@@ -858,9 +858,9 @@ resolution-markers = [
     "python_full_version == '3.11.*' and sys_platform == 'darwin' and extra != 'group-5-onion-nvflare' and extra != 'group-5-onion-vantage6'",
 ]
 dependencies = [
-    { name = "mccabe" },
-    { name = "pycodestyle" },
-    { name = "pyflakes", version = "4.1.0", source = { registry = "https://pypi.org/simple" } },
+    { name = "mccabe", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pycodestyle", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pyflakes", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9a/da/b0d00f8c4c676212284edd3cc3d371588ce0e36a349373c3a01e188b5639/flake8-7.5.0.tar.gz", hash = "sha256:0dab7566341aca0d80aa29b5812bdadf256caa6a63e6068e49ac2649918236a4", size = 47811, upload-time = "2026-10-28T20:17:22.128Z" }
 wheels = [
@@ -1111,8 +1111,8 @@ dependencies = [
     { name = "cffi", marker = "platform_python_implementation == 'CPython' and sys_platform == 'win32'" },
     { name = "greenlet", marker = "platform_python_implementation == 'CPython'" },
     { name = "zope-event" },
-    { name = "zope-interface", version = "8.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "zope-interface", version = "8.7", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "zope-interface", version = "8.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "zope-interface", version = "8.7", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/00/e5/a2d9c2d5bfb575973bca7733b23e7f8649f1079c18140a8680a551f3963e/gevent-25.4.2.tar.gz", hash = "sha256:7ffba461458ed28a85a01285ea0e0dc14f883204d17ce5ed82fa839a9d620028", size = 6342241, upload-time = "2025-04-24T14:44:53.858Z" }
 wheels = [
@@ -1413,8 +1413,8 @@ dependencies = [
     { name = "attrs" },
     { name = "jsonschema-specifications" },
     { name = "referencing" },
-    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "rpds-py", version = "2026.9.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "rpds-py", version = "2026.9.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4d/c5/3f6165d3df419ea7b0990b3abed4ff348946a826caf0e7c990b65ff7b9be/jsonschema-4.21.1.tar.gz", hash = "sha256:85727c00279f5fa6bedbe6238d2aa6403bedd8b4864ab11207d07df3cc1b2ee5", size = 321491, upload-time = "2024-01-19T21:11:13.923Z" }
 wheels = [
@@ -1442,11 +1442,11 @@ resolution-markers = [
     "python_full_version < '3.11' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "kagglesdk", version = "0.1.28", source = { registry = "https://pypi.org/simple" } },
-    { name = "packaging" },
-    { name = "pyyaml" },
-    { name = "requests" },
-    { name = "tqdm" },
+    { name = "kagglesdk", version = "0.1.28", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "packaging", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pyyaml", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "requests", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "tqdm", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b5/b9/e1bdafdcdb98e8e5354b30959ed48f4a08ca2c2dc72c968c5b38c4baa1b5/kagglehub-1.0.2.tar.gz", hash = "sha256:08abae0c1e249904003ce6f23c189166e3032220478426a552c77c2edb08b93a", size = 117457, upload-time = "2026-06-09T17:14:05.313Z" }
 wheels = [
@@ -1480,12 +1480,12 @@ resolution-markers = [
     "python_full_version == '3.11.*' and sys_platform == 'darwin' and extra != 'group-5-onion-nvflare' and extra != 'group-5-onion-vantage6'",
 ]
 dependencies = [
-    { name = "certifi" },
-    { name = "kagglesdk", version = "0.1.38", source = { registry = "https://pypi.org/simple" } },
-    { name = "packaging" },
-    { name = "pyyaml" },
-    { name = "requests" },
-    { name = "tqdm" },
+    { name = "certifi", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "kagglesdk", version = "0.1.38", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "packaging", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pyyaml", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "requests", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "tqdm", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/60/a4/b8780c459360685fc3adf4588a1592be2329de13170302abe98c04f44099/kagglehub-1.0.3.tar.gz", hash = "sha256:1ce657f17f836992bf9c341d4b203380e33beed336dffff970af10457424778b", size = 124370, upload-time = "2026-10-21T23:02:33.551Z" }
 wheels = [
@@ -1501,8 +1501,8 @@ resolution-markers = [
     "python_full_version < '3.11' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "protobuf" },
-    { name = "requests" },
+    { name = "protobuf", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "requests", marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c9/4d/b8d5373ecc00daa1e2a75d34577fdb7fbad22212623f543ea3c958991bc5/kagglesdk-0.1.28.tar.gz", hash = "sha256:5bd4f9912d83583dbc3aa1be769d14887a0d59c35331b3bc68031ec4cd4549a0", size = 179870, upload-time = "2026-06-03T16:39:39.426Z" }
 wheels = [
@@ -1536,9 +1536,9 @@ resolution-markers = [
     "python_full_version == '3.11.*' and sys_platform == 'darwin' and extra != 'group-5-onion-nvflare' and extra != 'group-5-onion-vantage6'",
 ]
 dependencies = [
-    { name = "certifi" },
-    { name = "protobuf" },
-    { name = "requests" },
+    { name = "certifi", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "protobuf", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "requests", marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/2a/13/9c0719c5b4e2ee6135925188c047f8410440be079cefc515f09e93ebc6db/kagglesdk-0.1.38.tar.gz", hash = "sha256:fe4033537e8546b7a3ff77da183c3410b189eb8793a7573c58780eb14f5fd5c5", size = 238905, upload-time = "2026-10-21T22:01:51.894Z" }
 wheels = [
@@ -2468,17 +2468,19 @@ wheels = [
 name = "onion"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [
-    { name = "kagglehub", version = "1.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "kagglehub", version = "1.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "torch", version = "2.14.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
-    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+
+[package.optional-dependencies]
+examples = [
+    { name = "kagglehub", version = "1.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "kagglehub", version = "1.0.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "flake8", version = "7.4.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "flake8", version = "7.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "flake8", version = "7.4.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "flake8", version = "7.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 nvflare = [
     { name = "nvflare" },
@@ -2493,13 +2495,14 @@ vantage6 = [
 
 [package.metadata]
 requires-dist = [
-    { name = "kagglehub", specifier = ">=1.0.2" },
-    { name = "torch", specifier = ">=2.14.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "kagglehub", marker = "extra == 'examples'", specifier = ">=1.0.2" },
+    { name = "torch", marker = "extra == 'examples'", specifier = ">=2.14.0", index = "https://download.pytorch.org/whl/cpu" },
 ]
+provides-extras = ["examples"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "flake8", specifier = ">=7.4.0" }]
-nvflare = [{ name = "nvflare", specifier = ">=2.9.1" }]
+nvflare = [{ name = "nvflare", specifier = "==2.9.1" }]
 vantage6 = [
     { name = "vantage6", specifier = "==4.15.3" },
     { name = "vantage6-algorithm-store", specifier = "==4.15.3" },
@@ -2613,10 +2616,10 @@ resolution-markers = [
     "python_full_version == '3.11.*' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.11.*' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.11.*' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
     { name = "python-dateutil", marker = "python_full_version >= '3.11'" },
-    { name = "tzdata", marker = "python_full_version >= '3.11' and (sys_platform == 'emscripten' or sys_platform == 'win32')" },
+    { name = "tzdata", marker = "(python_full_version >= '3.11' and sys_platform == 'emscripten') or (python_full_version >= '3.11' and sys_platform == 'win32')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/e2/17/d7b106e05bfa642e8694451e7d3d759c6a241c5386a5d962e4f66c047e06/pandas-3.0.6.tar.gz", hash = "sha256:66b07ef7315a31bfe1089cd3d71a7de781c9dca986762d0b4fe7c0ef17465d10", size = 4667686, upload-time = "2026-09-17T23:23:18.345Z" }
 wheels = [
@@ -3495,8 +3498,8 @@ version = "0.37.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
-    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "rpds-py", version = "2026.9.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "rpds-py", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "rpds-py", version = "2026.9.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
     { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/22/f5/df4e9027acead3ecc63e50fe1e36aca1523e1719559c499951bb4b53188f/referencing-0.37.0.tar.gz", hash = "sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8", size = 78036, upload-time = "2025-10-13T15:30:48.871Z" }
@@ -3920,7 +3923,7 @@ resolution-markers = [
     "python_full_version < '3.11' and sys_platform == 'darwin'",
 ]
 dependencies = [
-    { name = "greenlet", marker = "python_full_version < '3.11' and (platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64')" },
+    { name = "greenlet", marker = "(python_full_version < '3.11' and platform_machine == 'AMD64') or (python_full_version < '3.11' and platform_machine == 'WIN32') or (python_full_version < '3.11' and platform_machine == 'aarch64') or (python_full_version < '3.11' and platform_machine == 'amd64') or (python_full_version < '3.11' and platform_machine == 'ppc64le') or (python_full_version < '3.11' and platform_machine == 'win32') or (python_full_version < '3.11' and platform_machine == 'x86_64')" },
     { name = "typing-extensions", marker = "python_full_version < '3.11'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/74/9a/8d798711d1e56fa5f51152c228c2e0a8f03c95f3d59c969dd720ed492b83/sqlalchemy-2.0.58.tar.gz", hash = "sha256:2acdcec9836b7c1514a9ad426e7731669a1186d96481a2e82c50bf2aebb49061", size = 10031998, upload-time = "2026-11-16T20:40:44.535Z" }
@@ -4101,16 +4104,16 @@ resolution-markers = [
     "python_full_version < '3.11' and sys_platform == 'darwin' and extra != 'group-5-onion-nvflare' and extra != 'group-5-onion-vantage6'",
 ]
 dependencies = [
-    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "filelock", version = "4.2.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "setuptools" },
-    { name = "sympy" },
-    { name = "typing-extensions" },
+    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and sys_platform == 'darwin') or (python_full_version >= '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform != 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "filelock", version = "4.2.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and sys_platform == 'darwin') or (python_full_version < '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform != 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "fsspec", marker = "sys_platform == 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "jinja2", marker = "sys_platform == 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and sys_platform == 'darwin') or (python_full_version >= '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform != 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.11.*' and sys_platform == 'darwin') or (python_full_version != '3.11.*' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform != 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and sys_platform == 'darwin') or (python_full_version < '3.12' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform != 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "setuptools", marker = "sys_platform == 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "sympy", marker = "sys_platform == 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "typing-extensions", marker = "sys_platform == 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.1-cp310-cp310-macosx_14_0_arm64.whl", hash = "sha256:e3ac0a862f1e81a23bd2b9ff979c189a2154e731c06d4c530bfbf2642ff01ddf", upload-time = "2026-09-30T19:50:20Z" },
@@ -4146,16 +4149,16 @@ resolution-markers = [
     "python_full_version < '3.11' and sys_platform != 'darwin' and extra != 'group-5-onion-nvflare' and extra != 'group-5-onion-vantage6'",
 ]
 dependencies = [
-    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "filelock", version = "4.2.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "setuptools" },
-    { name = "sympy" },
-    { name = "typing-extensions" },
+    { name = "filelock", version = "4.1.0", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and sys_platform != 'darwin') or (python_full_version >= '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform == 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "filelock", version = "4.2.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and sys_platform != 'darwin') or (python_full_version < '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform == 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "fsspec", marker = "sys_platform != 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "jinja2", marker = "sys_platform != 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and sys_platform != 'darwin') or (python_full_version >= '3.11' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform == 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version == '3.11.*' and sys_platform != 'darwin') or (python_full_version != '3.11.*' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform == 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and sys_platform != 'darwin') or (python_full_version < '3.12' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6') or (sys_platform == 'darwin' and extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "setuptools", marker = "sys_platform != 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "sympy", marker = "sys_platform != 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "typing-extensions", marker = "sys_platform != 'darwin' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp310-cp310-linux_s390x.whl", hash = "sha256:24b279ee181df14dc353f3e3f0e3f088d88a38175989dadb5645c0194830d4de", upload-time = "2026-09-30T19:46:33Z" },
@@ -4198,7 +4201,7 @@ name = "tqdm"
 version = "4.70.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32'" },
+    { name = "colorama", marker = "sys_platform == 'win32' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/0d/ea/b2a5bd54b28a324dae8211928b2d730b6547500342c7e6c6dea08bd0a485/tqdm-4.70.1.tar.gz", hash = "sha256:cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4", size = 171846, upload-time = "2026-09-11T07:25:16.601Z" }
 wheels = [
@@ -4290,8 +4293,8 @@ dependencies = [
     { name = "docker" },
     { name = "ipython" },
     { name = "jinja2" },
-    { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "pandas", version = "3.0.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pandas", version = "3.0.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
     { name = "questionary" },
     { name = "rich" },
     { name = "schema" },
@@ -4335,8 +4338,8 @@ version = "4.15.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "openpyxl" },
-    { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
-    { name = "pandas", version = "3.0.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' or extra == 'group-5-onion-nvflare') and extra == 'group-5-onion-vantage6'" },
+    { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
+    { name = "pandas", version = "3.0.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.11' and extra == 'group-5-onion-vantage6') or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
     { name = "psycopg2-binary" },
     { name = "pyfiglet" },
     { name = "pyjwt" },

@@ -47,7 +47,7 @@ Training runs as a loop of tasks across the layers:
 3. The top-level `central` collects the results, aggregates them, and starts the next round.
 
 The goal is that the user's algorithm needs no Onion-specific code at all; see
-[`PLAN.md`](PLAN.md) for the design and phases.
+[`archive/PLAN.md`](archive/PLAN.md) for the design and phases.
 
 ## Current status
 
@@ -60,7 +60,8 @@ NVIDIA FLARE**:
 - `onion.v6.entrypoint`: replaces `wrap_algorithm()` in the algorithm image. On a bridge
   node (`ONION_FLARE_STARTUP_KIT` or `ONION_FLARE_ENV` set) it runs the task as a Flare
   job on the lower network (`SimEnv`, or a real deployment through the admin startup
-  kit), using a second venv in the image that has nvflare (`deploy/nvflare-env/`). In
+  kit), using a second venv in the image that has nvflare (the `nvflare` dependency
+  group). One bridge call is one Flare job, however many rounds it runs. In
   the central container it flattens bridge results.
 - `onion.flare`: the generic Flare side, with nothing application-specific in it.
   `OnionExecutor` runs any v6 algorithm on a Flare site: the unmodified v6 image with
@@ -100,21 +101,20 @@ its own sub-network underneath).
 
 | Path | Description |
 | --- | --- |
-| `PLAN.md` | Design and phased plan (with progress). |
+| `PLAN.md` | Plan for the next phases (with progress). |
+| `archive/` | Earlier design plan (`PLAN.md`) and the concern review it led to. |
 | `onion/protocol.py` | `Envelope` (the function call passed between layers) and helpers to wrap/flatten bridge results. |
 | `onion/v6/entrypoint.py` | Entrypoint for algorithm images (replaces `wrap_algorithm()`): bridge-node forwarding and result flattening. |
-| `onion/bridge/flare.py` | `FlareBridge`: runs a Flare job script (default `onion/flare/job.py`) in the nvflare venv, configured by `ONION_FLARE_*` env vars; plus `run_flare_job`, a dev shortcut using `.venv-nvf`. |
-| `deploy/nvflare-env/` | The image's second (nvflare) venv: sample `pyproject.toml` and `install.sh` (used by the `Dockerfile`). |
+| `onion/bridge/flare.py` | `FlareBridge`: runs Onion's Flare job script (`onion/flare/job.py`) in the nvflare venv for one bridge call, configured by `ONION_FLARE_*` env vars. |
 | `onion/bridge/v6.py` | v6 → v6 bridge: forwards an envelope to a lower vantage6 server. |
 | `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, optional bridge orgs, and flattening of passthrough bridge results. |
 | `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
 | `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`): runner (docker or python), allowed images/packages, databases, mounts, extra env. |
-| `onion/flare/controller.py` | `OnionController`: Flare server workflow that sends an envelope to all sites and collects one result per site (passthrough), or reduces; or serves envelopes as they arrive (app commands or an inbox dir). |
-| `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor, envelope shipped with the job). |
-| `onion/flare/job.py` | Default bridge job script: runs `OnionRecipe` in the simulator or on a deployment (`--env prod`), returns a passthrough bridge result; `--serve` for several envelopes in one job. |
-| `onion/flare/serve.py` | `--serve` mode: one served Flare job for all rounds of a bridge call (simulator or deployment). |
+| `onion/flare/controller.py` | `OnionController`: Flare server workflow that runs envelopes as they arrive (app commands or an inbox dir): sends each to all sites and collects one result per site (passthrough), or reduces. |
+| `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor). |
+| `onion/flare/job.py` | The bridge's job script: one Flare job per bridge call, in the simulator or on a deployment (`--env prod`); envelopes on stdin, one round each. |
+| `onion/flare/serve.py` | Runs that served Flare job and relays the bridge's envelopes to it (simulator or deployment). |
 | `examples/mnist/` | The MNIST example algorithm (`central`, `local`, model, training, data loading). |
-| `examples/mnist/flare/` | Hand-written FedAvg Flare app for the example, as an example of a custom bridge job script. |
 | `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, reducible `step`, `walk` with a sub-central) for testing the plumbing. |
 | `examples/mnist_reduce/` | The MNIST example in reduce mode: `local` marked `@onion.reducible` (2 sub-rounds of FedAvg below a bridge). |
 | `onion/reducible.py` | `@onion.reducible` and reducer specs (`onion.fedavg`, `onion.total`, `onion.per_site`, `onion.reducer`). |
@@ -143,13 +143,15 @@ its own sub-network underneath).
 ```bash
 git clone git@github.com:Health-AI-Consortium/Onion.git
 cd Onion
-uv sync --group vantage6 --group dev
+uv sync --group vantage6 --group dev --extra examples
 ```
+
+The `examples` extra (`onion[examples]`: torch, kagglehub) is only needed for the MNIST
+examples and their tests.
 
 vantage6 and nvflare have conflicting dependencies, so they live in separate
 environments: `.venv` (vantage6) and `.venv-nvf` (nvflare). Create the latter with
-`UV_PROJECT_ENVIRONMENT=.venv-nvf uv sync --group nvflare` (the dev shortcut
-`run_flare_job` also does this on every call).
+`UV_PROJECT_ENVIRONMENT=.venv-nvf uv sync --group nvflare`.
 
 ### Download the test data
 
@@ -157,8 +159,7 @@ The proof of concept trains on MNIST, which is not committed to the repository
 (`test/test_data/MNIST/` is gitignored). Download it once before running the test:
 
 ```bash
-uv add --dev kagglehub
-python test/test_data/download_MNIST.py
+uv run python test/test_data/download_MNIST.py   # needs the examples extra (kagglehub)
 ```
 
 ### Configure
@@ -172,7 +173,7 @@ cp .env.example .env
 | Variable | Description |
 | --- | --- |
 | `DATA_PATH` | Directory with this node's MNIST IDX files (example only). Defaults to `test/test_data/MNIST`. |
-| `ONION_NVFLARE_ENV` | Location of the nvflare environment for the v6 → Flare bridge. Defaults to `.venv-nvf`. |
+| `ONION_NVFLARE_ENV` | Location of the nvflare environment for the Flare tests. Defaults to `.venv-nvf`. |
 | `SERVER_URL` | URL of the lower vantage6 server (v6 → v6 bridge). |
 | `SERVER_PORT` | Port of the (sub-)server. |
 | `SERVER_API` | API path, e.g. `/api`. |
@@ -187,17 +188,16 @@ Run from the repository root:
 ```bash
 uv run python -m test.test_protocol       # envelope format, no platforms needed
 uv run python -m test.test_executor       # OnionExecutor without Flare
-uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake job script), sub-central, flattening
+uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake Flare job), sub-central, flattening
 uv run python -m test.test_reduce         # hierarchical reduce: reducers, allowlist, sub-rounds, decorator
 uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
 uv run python -m test.test_flare_prod     # bridge in prod mode on a local Flare deployment (nvflare poc; ~5 min)
 uv run python -m test.test_mnist_flat     # example on a flat mocked vantage6 network
-uv run python -m test.test_mnist_v6_flare # example's `local` through the v6 -> Flare bridge (SimEnv)
 uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v6 local + bridge node -> Flare (SimEnv); add --docker for docker on the sites
-.venv-nvf/bin/python -m test.test_flare_job  # generic Flare job (OnionController + OnionExecutor) in the simulator
+.venv-nvf/bin/python -m test.test_flare_job  # the bridge's Flare job (OnionController + OnionExecutor) in the simulator
 ```
 
-The first five run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
+`test_protocol`, `test_executor`, `test_bridge`, `test_reduce` and `test_mnist_flat` run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
 bridge, no Flare). The Flare tests need `.venv-nvf` and the MNIST partitions
 (`python -m test.test_data.load_MNIST`).
 
@@ -211,13 +211,13 @@ runs the `examples.mnist` package like `wrap_algorithm()` does. CI builds the im
 you create a release tag (`release/vX.Y.Z`, or `dev`); you then point a Vantage6
 algorithm configuration at that image.
 
-The image also contains a second venv with nvflare (`/opt/onion-nvf`, built by
-`deploy/nvflare-env/install.sh`). It's only used on a **bridge node**: a vantage6 node
+The image also contains a second venv with nvflare (`/opt/onion-nvf`, built from the
+locked `nvflare` dependency group). It's only used on a **bridge node**: a vantage6 node
 whose algorithms get `ONION_FLARE_STARTUP_KIT` (path to a Flare admin startup kit inside
 the container) or, for testing, `ONION_FLARE_ENV=sim` + `ONION_FLARE_N_CLIENTS`. See
 `onion/bridge/flare.py` (`FlareBridge`) for all settings. Exact multi-node deployment
 steps will be documented once the deployment flow is finalized; open points are listed
-under "Concerns to review" in `PLAN.md`.
+under "Concerns to review" in `archive/PLAN.md`.
 
 ## Contributing
 

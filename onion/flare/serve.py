@@ -1,14 +1,12 @@
-"""One Flare job for all rounds of a bridge call (PLAN.md phase 8).
+"""One Flare job for all rounds of a bridge call (archive/PLAN.md phase 8).
 
-A sub-central on a bridge node runs several rounds within one bridge call. Instead of
-a Flare job per round, the bridge starts the job script once with ``--serve``
-(:class:`onion.bridge.flare.FlareBridge.rounds`), which starts one *served* Onion job
-(:class:`~onion.flare.controller.OnionController` without an envelope) and relays:
+A bridge call (e.g. a sub-central's) can run several rounds. The bridge starts the job
+script once per call (:class:`onion.bridge.flare.FlareBridge.rounds`), which starts one
+*served* Onion job (:class:`~onion.flare.controller.OnionController`) and relays:
 
 - requests: JSON lines on stdin, ``{"envelope": <file>, "output": <file>}``;
 - replies: JSON lines on ``--reply_fd``, ``{"ok": true}`` (the bridge result is in the
-  output file, as with one envelope per run) or ``{"error": "..."}`` (that round
-  failed; the job keeps serving).
+  output file) or ``{"error": "..."}`` (that round failed; the job keeps serving).
 
 At EOF on stdin it stops the job and exits. Runs in the nvflare environment.
 
@@ -50,7 +48,7 @@ class SimServedJob:
     def start(self) -> None:
         from nvflare.recipe import SimEnv
 
-        recipe = OnionRecipe(None, min_clients=self.n_clients, timeout=self.timeout,
+        recipe = OnionRecipe(min_clients=self.n_clients, timeout=self.timeout,
                              idle_timeout=self.idle_timeout, inbox=str(self.inbox))
 
         def simulate():
@@ -103,7 +101,7 @@ class ProdServedJob:
     def start(self, ready_timeout: float = 300) -> None:
         from nvflare.recipe import ProdEnv
 
-        recipe = OnionRecipe(None, min_clients=self.n_clients, timeout=self.timeout, name=self.name,
+        recipe = OnionRecipe(min_clients=self.n_clients, timeout=self.timeout, name=self.name,
                              idle_timeout=self.idle_timeout)
         env = ProdEnv(startup_kit_location=self.startup_kit, username=self.username)
         self.job_id = recipe.execute(env).job_id

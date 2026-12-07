@@ -39,7 +39,7 @@ jobs:
       # local venv the pre-commit hooks test against. torch resolves to the
       # CPU wheels via the pytorch-cpu index configured in pyproject.toml.
       - name: Install dependencies
-        run: uv sync --frozen --group vantage6 --group dev
+        run: uv sync --frozen --group vantage6 --group dev --extra examples
 
       - name: Lint with flake8
         run: |
@@ -56,7 +56,7 @@ jobs:
 
       - name: Download MNIST test data
         if: steps.mnist-cache.outputs.cache-hit != 'true'
-        run: uv run --with kagglehub python test/test_data/download_MNIST.py
+        run: uv run python test/test_data/download_MNIST.py
 
       - name: Protocol, executor, bridge and flat vantage6 mock tests
         run: |

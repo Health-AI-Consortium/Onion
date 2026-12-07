@@ -111,7 +111,8 @@ def forward(input_data: dict, package: str, image: str | None = None) -> Any:
     """
     from onion.bridge.flare import FlareBridge
 
-    return FlareBridge().run(make_envelope(input_data, package, image))
+    with FlareBridge().rounds() as run_round:  # a Flare job with one round
+        return run_round(make_envelope(input_data, package, image))
 
 
 def run_sub_central_on_flare(input_data: dict, package: str, image: str | None = None) -> Any:

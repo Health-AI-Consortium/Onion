@@ -1,11 +1,11 @@
 """The v6 entrypoint on regular and bridge nodes, without Flare.
 
 The entrypoint runs as a subprocess, set up the way a vantage6 node starts an algorithm
-(``onion.v6.mock.run_as_node``). On the bridge node, a fake job script
-(``ONION_FLARE_JOB_SCRIPT``, same contract as the real one) stands in for the Flare
-network: it runs the envelope on two pretend sites. The real Flare path is covered by
+(``onion.v6.mock.run_as_node``). On the bridge node, a fake job script (run by a fake
+``ONION_NVFLARE_PYTHON``, same protocol as the real one) stands in for the Flare
+network: it runs each envelope on two pretend sites. The real Flare path is covered by
 ``test.test_mnist_v6_central_flare``. Also: sub-centrals (``onion.sub_central``) on a
-bridge node, and the ``--serve`` protocol between bridge and job script (fake script).
+bridge node, and the protocol between bridge and job script (fake script).
 
 Run from the repo root (vantage6 env): python -m test.test_bridge
 """
@@ -26,36 +26,13 @@ from onion.v6.sub_central import BridgeClient, run_sub_central
 SITES = ["site-1", "site-2"]
 IMAGE = "registry.example.org/onion/echo:1"
 
-FAKE_JOB_SCRIPT = '''
-import argparse, importlib, json, os, sys
-from onion.protocol import Envelope, wrap_results
-
-parser = argparse.ArgumentParser()
-for arg in ("--envelope", "--n_clients", "--output"):
-    parser.add_argument(arg, required=True)
-args = parser.parse_args()  # custom job scripts get the contract's arguments only
-envelope = Envelope.load(args.envelope)
-with open(os.environ["FAKE_JOB_LOG"], "a") as fp:
-    fp.write(json.dumps(envelope.to_dict()) + "\\n")
-try:
-    fn = getattr(importlib.import_module(envelope.package), envelope.method)
-    sites = [f"site-{i + 1}" for i in range(int(args.n_clients))]
-    output = wrap_results([fn(*envelope.args, **envelope.kwargs) for _ in sites], sites)
-    status = 0
-except Exception as e:
-    output, status = {"error": f"site-1: {type(e).__name__}: {e}"}, 1
-with open(args.output, "w") as fp:
-    json.dump(output, fp)
-sys.exit(status)
-'''
-
-# the --serve side of the default job script (onion.flare.serve), with pretend sites
+# the job script's side of the bridge protocol (onion.flare.serve), with pretend sites;
+# logs every envelope (and its job's pid) to FAKE_JOB_LOG if set
 FAKE_SERVE_SCRIPT = '''
 import argparse, importlib, json, os, sys
 from onion.protocol import Envelope, wrap_results
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--serve", action="store_true")
 parser.add_argument("--n_clients", type=int)
 parser.add_argument("--reply_fd", type=int)
 args, _ = parser.parse_known_args()
@@ -65,6 +42,9 @@ replies = os.fdopen(args.reply_fd, "w")
 for line in sys.stdin:
     request = json.loads(line)
     envelope = Envelope.load(request["envelope"])
+    if os.environ.get("FAKE_JOB_LOG"):
+        with open(os.environ["FAKE_JOB_LOG"], "a") as fp:
+            fp.write(json.dumps({**envelope.to_dict(), "job": os.getpid()}) + "\\n")
     try:
         fn = getattr(importlib.import_module(envelope.package), envelope.method)
         sites = [f"site-{i + 1}" for i in range(args.n_clients)]
@@ -72,10 +52,20 @@ for line in sys.stdin:
         open(request["output"], "w").write(json.dumps(result))
         reply = {"ok": True}
     except Exception as e:
-        reply = {"error": f"{type(e).__name__}: {e}"}
+        reply = {"error": f"site-1: {type(e).__name__}: {e}"}
     replies.write(json.dumps(reply) + "\\n")
     replies.flush()
 '''
+
+
+def fake_nvflare_python(tmp: Path) -> Path:
+    """Stands in for the image's nvflare interpreter: runs the fake serve script instead
+    of the job script it is given (``<python> onion/flare/job.py <args>``)."""
+    script, python = tmp / "fake_serve.py", tmp / "fake_python"
+    script.write_text(FAKE_SERVE_SCRIPT)
+    python.write_text(f'#!/bin/sh\nshift\nexec "{sys.executable}" "{script}" "$@"\n')
+    python.chmod(0o755)
+    return python
 
 
 def fake_jwt(claims: dict) -> str:
@@ -95,13 +85,11 @@ def expect(exc_type, fn):
 def test_entrypoint():
     with tempfile.TemporaryDirectory(prefix="onion-test-") as tmp:
         tmp = Path(tmp)
-        job_script, job_log = tmp / "fake_job.py", tmp / "jobs.jsonl"
-        job_script.write_text(FAKE_JOB_SCRIPT)
+        job_log = tmp / "jobs.jsonl"
         bridge_env = {
             "ONION_FLARE_ENV": "sim",
             "ONION_FLARE_N_CLIENTS": str(len(SITES)),
-            "ONION_FLARE_JOB_SCRIPT": str(job_script),
-            "ONION_NVFLARE_PYTHON": sys.executable,  # stands in for the image's nvflare venv
+            "ONION_NVFLARE_PYTHON": str(fake_nvflare_python(tmp)),
             "FAKE_JOB_LOG": str(job_log),
         }
         token = fake_jwt({"sub": {"type": "container", "task_id": 1, "image": IMAGE}})
@@ -136,12 +124,14 @@ def test_entrypoint():
         assert "site-1" in run.log and "nope" in run.log, run.log
         jobs()
 
-        # sub-central (examples.echo.walk): walk_central runs on the bridge node, each of its
-        # 2 rounds is one job below (a custom job script: one job per round); ECHO_N unset: n=1
+        # sub-central (examples.echo.walk): walk_central runs on the bridge node, its 2 rounds
+        # run below in one job; ECHO_N unset: n=1
         run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0}}, bridge_env, token=token)
         assert run.returncode == 0, run.log
         assert run.output == {"value": 2.0, "n": 2, "rounds": 2, "sites": 2}, run.output
-        assert [e["method"] for e in jobs()] == ["walk", "walk"]
+        walk_rounds = jobs()
+        assert [e["method"] for e in walk_rounds] == ["walk", "walk"], walk_rounds
+        assert len({e["job"] for e in walk_rounds}) == 1, walk_rounds  # one job for both rounds
         assert "sub-central examples.echo.walk_central" in run.log, run.log
 
         # misconfigured bridge node (sim without a number of sites): fails, says why
@@ -158,10 +148,11 @@ def test_bridge_settings():
     assert not settings().configured
     prod = settings(ONION_FLARE_STARTUP_KIT="/kit", ONION_FLARE_USERNAME="bridge@org")
     assert prod.env == "prod" and prod.n_clients == 1
-    assert prod.job_args() == ["--env", "prod", "--timeout", "0", "--startup_kit", "/kit", "--username", "bridge@org"]
-    sim = settings(ONION_FLARE_ENV="sim", ONION_FLARE_N_CLIENTS="3", ONION_FLARE_TIMEOUT="60")
-    assert sim.n_clients == 3 and sim.job_args() == ["--env", "sim", "--timeout", "60"]
-    assert settings(ONION_FLARE_ENV="sim", ONION_FLARE_N_CLIENTS="2", ONION_FLARE_JOB_SCRIPT="x.py").job_args() == []
+    assert prod.job_args() == ["--env", "prod", "--timeout", "0", "--idle_timeout", "600",
+                               "--startup_kit", "/kit", "--username", "bridge@org"]
+    sim = settings(ONION_FLARE_ENV="sim", ONION_FLARE_N_CLIENTS="3", ONION_FLARE_TIMEOUT="60",
+                   ONION_FLARE_IDLE_TIMEOUT="30")
+    assert sim.n_clients == 3 and sim.job_args() == ["--env", "sim", "--timeout", "60", "--idle_timeout", "30"]
     expect(ValueError, lambda: settings(ONION_FLARE_ENV="prod"))
     expect(ValueError, lambda: settings(ONION_FLARE_ENV="sim"))
     expect(ValueError, lambda: settings(ONION_FLARE_ENV="poc", ONION_FLARE_N_CLIENTS="2"))

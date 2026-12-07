@@ -7,7 +7,7 @@ v6-style function call ("run ``method(*args, **kwargs)`` from ``package`` /
 logic.
 
 Bridge results travel back up wrapped by :func:`wrap_results`, so that the top
-layer can recognise and flatten them (see PLAN.md, passthrough mode).
+layer can recognise and flatten them (see archive/PLAN.md, passthrough mode).
 """
 from __future__ import annotations
 

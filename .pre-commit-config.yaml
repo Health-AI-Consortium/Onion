@@ -32,7 +32,7 @@ repos:
       # mirrors the "Install dependencies" + "Lint with flake8" steps
       - id: ci-flake8
         name: "CI parity: flake8 (lint-and-test)"
-        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-flake8: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen --group vantage6 --group dev && uv run flake8 . --extend-exclude=.venv,.venv-nvf --count --select=E9,F63,F7,F82,F401 --show-source --statistics"'
+        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-flake8: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen --group vantage6 --group dev --extra examples && uv run flake8 . --extend-exclude=.venv,.venv-nvf --count --select=E9,F63,F7,F82,F401 --show-source --statistics"'
         language: system
         pass_filenames: false
         files: '^(onion/|examples/|test/|main\.py|pyproject\.toml|uv\.lock)'
@@ -41,7 +41,7 @@ repos:
       # mirrors the "Vantage6 mock test" step
       - id: ci-mock-test
         name: "CI parity: protocol, executor + flat vantage6 mock tests (lint-and-test)"
-        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-mock-test: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen --group vantage6 --group dev && uv run python -m test.test_protocol && uv run python -m test.test_executor && uv run python -m test.test_mnist_flat && uv run python -m test.test_mnist_v6_central_flare --fast"'
+        entry: 'bash -c "if ! command -v uv >/dev/null 2>&1; then echo ''SKIP ci-mock-test: uv not found on PATH (expected while the project venv is still being set up)''; exit 0; fi; uv sync --frozen --group vantage6 --group dev --extra examples && uv run python -m test.test_protocol && uv run python -m test.test_executor && uv run python -m test.test_mnist_flat && uv run python -m test.test_mnist_v6_central_flare --fast"'
         language: system
         pass_filenames: false
         files: '^(onion/|examples/|test/|pyproject\.toml|uv\.lock)'

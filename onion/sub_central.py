@@ -1,4 +1,4 @@
-"""Opt-in sub-central: the user's own orchestration, one layer down (PLAN.md phase 8).
+"""Opt-in sub-central: the user's own orchestration, one layer down (archive/PLAN.md phase 8).
 
 ::
 

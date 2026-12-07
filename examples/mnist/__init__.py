@@ -4,7 +4,7 @@ Entry points for vantage6's ``wrap_algorithm`` (PKG_NAME=examples.mnist):
 ``central`` (orchestrates rounds, FedAvg) and ``local`` (trains on this node's data).
 
 Onion must be able to run this unmodified on a flat v6 network and on v6 → Flare
-(see PLAN.md).
+(see archive/PLAN.md).
 """
 from .local import local
 
