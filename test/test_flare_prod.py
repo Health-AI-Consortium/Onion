@@ -153,7 +153,7 @@ if __name__ == "__main__":
         tmp = Path(tmp)
         site_config = tmp / "sites.json"
         site_config.write_text(json.dumps({"sites": {
-            site: {"python": sys.executable,
+            site: {"runner": "python", "python": sys.executable, "allowed_packages": ["^examples\\."],
                    "env": {"DATA_PATH": str(PARTITIONS / f"partition_{i}"), "ECHO_N": str(2 * i + 1)}}
             for i, site in enumerate(SITES)
         }}))

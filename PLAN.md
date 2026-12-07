@@ -13,7 +13,7 @@ picks up from there. The numbers P1–P9 refer to the to-do list in
 - [x] Phase 1: sub-central only (P1) (2026-12-07)
 - [x] Phase 2: site selection in the stand-in client (P3) (2026-12-07)
 - [x] Phase 3: v6-compatible allowlists (P6) (2026-12-07)
-- [ ] Phase 4: runner hardening (P7)
+- [x] Phase 4: runner hardening (P7) (2026-12-07)
 
 Backlog, in no particular order: P2, P4, P5, P8, P9 (see "Backlog").
 
@@ -269,6 +269,30 @@ Covers S6. **Change from P7:** no Apptainer/Podman runner for now.
 
 Check: every test that runs sites (sim, POC, docker) passes with explicit configs.
 One test shows that a site without a config refuses to run anything.
+
+### Status after phase 4 (2026-12-07)
+
+- **Docker is the default runner.**
+- **A site opts in explicitly.** Without `ONION_SITE_CONFIG`, `load_site_config`
+  raises an error that says what to set.
+  - The executor already turned a config error into a per-round error. It now reads
+    `invalid site config for <site>: ...` on every round, so the bridge sees which
+    site to fix.
+- **`allowed_packages` is required for the python runner.** It uses
+  `onion.allowlist.name_allowed`: exact names, or regexes matched at the start.
+  `[".*"]` allows anything. Both allowlists are validated on load.
+- **Configs:** the test configs now set `"runner": "python"` and
+  `"allowed_packages"` (`["^examples\\."]` or the exact packages). The simulator has
+  no built-in config: the bridge's `ONION_SITE_CONFIG` is what the simulated sites
+  use, as before.
+- **Tests pass:**
+  - CI tests (new `test_opt_in`: defaults, missing allowlists, package patterns, no
+    config file) and lint;
+  - `test_flare_job`, which also runs a job whose sites have no config: every round
+    fails, naming both sites and `ONION_SITE_CONFIG`;
+  - full `test_mnist_v6_central_flare`, plus `--docker`;
+  - `test_flare_prod`;
+  - `test_docker_executor`.
 
 ## Backlog
 

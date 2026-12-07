@@ -95,7 +95,8 @@ def site_config(i: int, docker: bool) -> dict:
     if docker:
         return {"runner": "docker", "allowed_images": ["onion-mnist"], "docker": {"pull": "never"},
                 "mounts": {partition: "/mnt/mnist"}, "env": {"DATA_PATH": "/mnt/mnist"}}
-    return {"python": sys.executable, "env": {"DATA_PATH": partition}}
+    return {"runner": "python", "python": sys.executable, "allowed_packages": ["^examples\\."],
+            "env": {"DATA_PATH": partition}}
 
 
 def bridge_node_env(tmp: Path, sites: list[str], docker: bool = False) -> dict:

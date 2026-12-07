@@ -72,7 +72,9 @@ NVIDIA FLARE**:
 - `onion.flare`: the generic Flare side, with nothing application-specific in it.
   `OnionExecutor` runs any v6 algorithm on a Flare site: the unmodified v6 image with
   `docker run` (sites allowlist images in the format of a vantage6 node's
-  `allowed_algorithms`, so entries can be copied), or a local package in dev. Per-site data is
+  `allowed_algorithms`, so entries can be copied), or a local package in dev (the
+  `python` runner, which needs an explicit package allowlist). A site runs nothing
+  until it has a site config. Per-site data is
   configured like a v6 node's databases. `OnionController` sends each round's envelope
   to all sites and collects one result per site.
 - Sub-central: mark `local` with `@onion.sub_central(central, overrides=...)` and the
@@ -123,7 +125,7 @@ its own sub-network underneath).
 | `onion/bridge/v6.py` | v6 → v6 bridge: forwards an envelope to a lower vantage6 server. |
 | `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs; `InProcessNetwork`, a pretend lower network. |
 | `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
-| `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`): runner (docker or python), allowed images/packages, databases, mounts, extra env. |
+| `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`, required: without one a site runs nothing): runner (docker, the default, or python for dev), the runner's allowlist (`allowed_images` or `allowed_packages`, both required), databases, mounts, extra env. |
 | `onion/allowlist.py` | Allowlists in the format of a vantage6 node's `allowed_algorithms` (regexes or image names), so site admins can copy entries from a v6 node config. |
 | `onion/flare/controller.py` | `OnionController`: Flare server workflow that runs envelopes as they arrive (app commands or an inbox dir): sends each to all sites and collects one result per site. |
 | `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor). |

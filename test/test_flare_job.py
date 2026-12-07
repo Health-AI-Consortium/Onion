@@ -31,7 +31,8 @@ def main():
         data_paths = {site: str(PARTITIONS / f"partition_{i}") for i, site in enumerate(SITES)}
         site_config = tmp / "sites.json"
         site_config.write_text(json.dumps({"sites": {
-            site: {"python": V6_PYTHON, "env": {"DATA_PATH": data_paths[site]}} for site in SITES
+            site: {"runner": "python", "python": V6_PYTHON, "allowed_packages": ["examples.echo", "examples.mnist"],
+                   "env": {"DATA_PATH": data_paths[site]}} for site in SITES
         }}))
         os.environ["ONION_SITE_CONFIG"] = str(site_config)
 
@@ -73,6 +74,17 @@ def main():
         assert served.proc.returncode == 0, served.proc.returncode
         print(f"served: 7 envelopes (2 failing) in one simulator job, {time.monotonic() - t0:.0f} s in all",
               flush=True)
+
+        # sites without a site config run nothing, and say why
+        env = {k: v for k, v in os.environ.items() if k != "ONION_SITE_CONFIG"}
+        with ServedJobScript([sys.executable, str(JOB_SCRIPT)], len(SITES), ["--env", "sim"], env=env) as served:
+            try:
+                served.run(Envelope(method="echo", package="examples.echo"))
+                raise AssertionError("expected RuntimeError")
+            except RuntimeError as e:
+                assert all(f"invalid site config for {site}" in str(e) for site in SITES), e
+                assert "ONION_SITE_CONFIG" in str(e), e
+        print("sites without a site config: refused", flush=True)
 
 
 if __name__ == "__main__":

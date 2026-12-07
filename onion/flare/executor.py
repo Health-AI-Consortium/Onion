@@ -9,13 +9,16 @@ and the database env vars (``@data`` decorators read those), base32-encoded like
 node encodes them, for one of two runners (``runner`` in the site config,
 :mod:`onion.flare.site`):
 
-- ``docker`` (production): ``docker run`` of the envelope's image, **unmodified**, with
-  its own entrypoint (``wrap_algorithm()`` or the Onion entrypoint). The image must
-  be allowed by the site's ``allowed_images`` (vantage6 node format, :mod:`onion.allowlist`); the run gets no network by default, the run
+- ``docker`` (the default; production): ``docker run`` of the envelope's image,
+  **unmodified**, with its own entrypoint (``wrap_algorithm()`` or the Onion
+  entrypoint). The image must be allowed by the site's ``allowed_images`` (vantage6
+  node format, :mod:`onion.allowlist`); the run gets no network by default, the run
   files under ``/mnt/onion`` and the site's data mounted read-only.
 - ``python`` (dev/sim): a subprocess calling vantage6's ``wrap_algorithm()`` with the
   envelope's package (``PKG_NAME``) and the site's interpreter (the nvflare env can't
-  have vantage6).
+  have vantage6). The package must be allowed by the site's ``allowed_packages``.
+
+A site without a (valid) site config runs nothing: every round gets its error.
 
 Use as a Flare ``ScriptRunner`` script: ``python -m onion.flare.executor`` (or the
 path of this file). Nothing in this module imports nvflare at import time, so
