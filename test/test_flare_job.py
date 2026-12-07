@@ -37,6 +37,7 @@ def main():
 
         t0 = time.monotonic()
         with ServedJobScript([sys.executable, str(JOB_SCRIPT)], len(SITES), ["--env", "sim"]) as served:
+            assert served.sites() == SITES, served.sites()
             times = []
             for i in range(3):
                 t = time.monotonic()
@@ -53,13 +54,24 @@ def main():
                 assert all(site in str(e) for site in SITES) and "nope" in str(e), e
                 print(f"errors reported: {str(e)[:120]}...", flush=True)
 
+            out = served.run(Envelope(method="echo", kwargs={"x": 1}, package="examples.echo", sites=["site-2"]))
+            assert out["sites"] == ["site-2"] and out["results"][0]["data_path"] == data_paths["site-2"], out
+            print("one of two sites: ok", flush=True)
+
+            try:
+                served.run(Envelope(method="echo", package="examples.echo", sites=["site-9"]))
+                raise AssertionError("expected RuntimeError")
+            except RuntimeError as e:
+                assert "site-9" in str(e) and "not sites of this job" in str(e), e
+                print("unknown site: refused", flush=True)
+
             out = served.run(Envelope(method="local", package="examples.mnist",
                                       kwargs={"config": {"seed": 7, "max_samples": 1000}}))
             accs = [r["metrics"]["test_accuracy"] for r in out["results"]]
             assert len(accs) == 2 and accs[0] != accs[1], accs  # different partitions, different results
             print(f"mnist local: per-site test accuracy {dict(zip(out['sites'], accs))}", flush=True)
         assert served.proc.returncode == 0, served.proc.returncode
-        print(f"served: 5 envelopes (1 failing) in one simulator job, {time.monotonic() - t0:.0f} s in all",
+        print(f"served: 7 envelopes (2 failing) in one simulator job, {time.monotonic() - t0:.0f} s in all",
               flush=True)
 
 

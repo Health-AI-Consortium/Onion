@@ -6,10 +6,11 @@ is one Flare job, which runs one or more envelopes (rounds) as the bridge sends 
 
     <nvflare python> onion/flare/job.py --n_clients <n> --reply_fd <fd> [--env ... --timeout ...]
 
-Requests are JSON lines on its stdin, ``{"envelope": <file>, "output": <file>}``. Replies
-are JSON lines on ``--reply_fd``: ``{"ok": true}`` (the round's result is in the output
-file) or ``{"error": "..."}`` (that round failed; the job keeps serving). At EOF on
-stdin the job is stopped and the script exits (see :mod:`onion.flare.serve`).
+Requests are JSON lines on its stdin: ``{"envelope": <file>, "output": <file>}`` (one
+round) or ``{"sites": true}``. Replies are JSON lines on ``--reply_fd``: ``{"ok": true}``
+(the round's result is in the output file), ``{"ok": true, "sites": [...]}``, or
+``{"error": "..."}`` (that request failed; the job keeps serving). At EOF on stdin the
+job is stopped and the script exits (see :mod:`onion.flare.serve`).
 
 :class:`FlareBridge` is what a bridge node uses (:mod:`onion.v6.entrypoint`). It runs
 the job script with the nvflare venv that is part of the algorithm image (built from
@@ -87,17 +88,20 @@ class FlareBridge:
         return args
 
     @contextlib.contextmanager
-    def rounds(self) -> Iterator[Callable[[Envelope], Any]]:
-        """One Flare job for this bridge call: yields ``run(envelope) -> result``, one round
-        per call; the job is stopped when the block ends."""
+    def rounds(self) -> Iterator["ServedJobScript"]:
+        """One Flare job for this bridge call: yields it (``run(envelope)``: one round,
+        ``sites()``: the job's sites); the job is stopped when the block ends."""
         if not self.configured:
             raise RuntimeError("not a Flare bridge node (set ONION_FLARE_STARTUP_KIT or ONION_FLARE_ENV)")
         with ServedJobScript([self.python, str(JOB_SCRIPT)], self.n_clients, self.job_args()) as served:
-            yield served.run
+            yield served
 
 
 class ServedJobScript:
-    """A running job script (see the module docs): one Flare job, one envelope per :meth:`run`."""
+    """A running job script (see the module docs): one Flare job, one envelope per :meth:`run`.
+
+    A lower network for :class:`onion.v6.sub_central.BridgeClient`.
+    """
 
     def __init__(self, command: list[str], n_clients: int, extra_args: list[str] | None = None,
                  env: dict | None = None, cwd: str | Path | None = None):
@@ -113,24 +117,38 @@ class ServedJobScript:
             os.close(write_fd)
         self.replies = os.fdopen(read_fd)
         self.count = 0
+        self._sites: list[str] | None = None
 
-    def run(self, envelope: Envelope) -> Any:
-        self.count += 1
-        envelope_path = Path(self._tmp.name) / f"envelope-{self.count}.json"
-        output_path = Path(self._tmp.name) / f"result-{self.count}.json"
-        envelope.dump(envelope_path)
+    def _request(self, request: dict) -> dict:
         try:
-            self.proc.stdin.write(json.dumps({"envelope": str(envelope_path), "output": str(output_path)}) + "\n")
+            self.proc.stdin.write(json.dumps(request) + "\n")
             self.proc.stdin.flush()
         except BrokenPipeError:
             pass  # reported below
         line = self.replies.readline()
         if not line:
             raise RuntimeError(f"Flare job script ended unexpectedly (exit code {self.proc.wait()})")
-        reply = json.loads(line)
+        return json.loads(line)
+
+    def run(self, envelope: Envelope) -> Any:
+        """Run one round; ``{"results": [...], "sites": [...]}``, one result per site."""
+        self.count += 1
+        envelope_path = Path(self._tmp.name) / f"envelope-{self.count}.json"
+        output_path = Path(self._tmp.name) / f"result-{self.count}.json"
+        envelope.dump(envelope_path)
+        reply = self._request({"envelope": str(envelope_path), "output": str(output_path)})
         if "error" in reply:
             raise RuntimeError(f"Flare round failed: {reply['error']}")
         return json.loads(output_path.read_text())
+
+    def sites(self) -> list[str]:
+        """The names of the job's sites, sorted (starts the job if it hasn't started yet)."""
+        if self._sites is None:
+            reply = self._request({"sites": True})
+            if "error" in reply:
+                raise RuntimeError(f"Flare job: {reply['error']}")
+            self._sites = list(reply["sites"])
+        return list(self._sites)
 
     def close(self, timeout: float = 300) -> None:
         try:

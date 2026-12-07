@@ -63,6 +63,26 @@ def node_bridge(node_env: dict[str, str]) -> Bridge:
     return bridge
 
 
+class InProcessNetwork:
+    """A pretend lower network (:class:`onion.v6.sub_central.LowerNetwork`): runs each
+    round's function in this process, once per site, and records the envelopes."""
+
+    def __init__(self, sites: list[str]):
+        self._sites = sorted(sites)
+        self.envelopes: list[Envelope] = []
+
+    def sites(self) -> list[str]:
+        return list(self._sites)
+
+    def run(self, envelope: Envelope) -> dict:
+        import importlib
+
+        self.envelopes.append(envelope)
+        fn = getattr(importlib.import_module(envelope.package), envelope.method)
+        sites = envelope.sites or self._sites
+        return {"results": [fn(*envelope.args, **envelope.kwargs) for _ in sites], "sites": list(sites)}
+
+
 def mock_datasets(num_clients: int) -> list:
     """Empty datasets, purely so the mock client "sees" ``num_clients`` organisations with data.
 

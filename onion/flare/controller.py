@@ -2,8 +2,9 @@
 
 Runs envelopes one at a time as they arrive, for one bridge call (one or more rounds,
 e.g. a sub-central's; see :mod:`onion.flare.serve`). Each envelope is one round: it is
-sent to all sites (in ``FLModel.meta``), the controller waits for them, and the round's
-output is one result per site (none if any site failed)::
+sent to its sites (``envelope.sites``, or all sites of the job; in ``FLModel.meta``),
+the controller waits for them, and the round's output is one result per site (none if
+any site failed)::
 
     {"results": [...], "sites": [...], "errors": {"site-x": "..."}}
 
@@ -12,10 +13,12 @@ Envelopes arrive
 - as Flare app commands (deployments; they time out after a few seconds, so they
   only queue and report): ``onion.submit`` ``{"envelope": {...}}`` → ``{"round": id}``,
   ``onion.status`` ``{"round": id}`` → ``{"status": "queued"|"running"|"done",
-  "output"?}``, ``onion.stop``;
+  "output"?}``, ``onion.sites`` → ``{"sites": [...]}`` (the job's sites, sorted),
+  ``onion.stop``;
 - or, with ``inbox`` (the simulator, which has no admin interface; same machine as
   the bridge): as ``<id>.envelope.json`` files in that directory; the output goes to
-  ``<id>.output.json``, and a ``STOP`` file ends the job.
+  ``<id>.output.json``. The job's sites are in ``sites.json``, and a ``STOP`` file
+  ends the job.
 
 The job also ends after ``idle_timeout`` seconds without envelopes (e.g. when the
 bridge died without stopping it).
@@ -36,8 +39,9 @@ from onion.protocol import Envelope
 
 TASK_NAME = "onion"
 OUTPUT_FILE = "onion_output.json"
-SUBMIT, STATUS, STOP = "onion.submit", "onion.status", "onion.stop"
+SUBMIT, STATUS, SITES, STOP = "onion.submit", "onion.status", "onion.sites", "onion.stop"
 STOP_FILE = "STOP"
+SITES_FILE = "sites.json"
 KEEP_FINISHED_ROUNDS = 20  # outputs kept for status queries
 
 
@@ -57,6 +61,7 @@ class OnionController(ModelController):
         self._rounds: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._sites: list[str] = []
 
     def _run_round(self, envelope: Envelope, sites: list[str]) -> tuple[list, list, dict]:
         """Send ``envelope`` to ``sites``; return (results, sites that replied, errors)."""
@@ -84,7 +89,10 @@ class OnionController(ModelController):
         """Run one envelope (one round) on all sites; the output dict (see the module docs)."""
         output = {"sites": [], "errors": {}}
         try:
-            sites = self.sample_clients()
+            sites = list(envelope.sites or self._sites)
+            unknown = sorted(set(sites) - set(self._sites))
+            if unknown:
+                raise ValueError(f"not sites of this job: {unknown} (its sites: {self._sites})")
             self.info(f"Running {envelope.package or envelope.image}.{envelope.method} on {sites}")
             output["results"], output["sites"], output["errors"] = self._run_round(envelope, sites)
         except Exception as e:
@@ -122,6 +130,9 @@ class OnionController(ModelController):
             state = self._rounds.get((data or {}).get("round"))
             return dict(state) if state else {"error": "unknown round"}
 
+    def _on_sites(self, topic, data, fl_ctx) -> dict:
+        return {"sites": list(self._sites)}
+
     def _on_stop(self, topic, data, fl_ctx) -> dict:
         self._stop.set()
         return {"stopping": True}
@@ -150,10 +161,16 @@ class OnionController(ModelController):
         os.replace(tmp, Path(self.inbox) / f"{round_id}.output.json")
 
     def run(self) -> None:
+        self._sites = sorted(self.sample_clients())  # the sites that joined this job
         if self.inbox is None:
-            for topic, handler in ((SUBMIT, self._on_submit), (STATUS, self._on_status), (STOP, self._on_stop)):
+            for topic, handler in ((SUBMIT, self._on_submit), (STATUS, self._on_status), (SITES, self._on_sites),
+                                   (STOP, self._on_stop)):
                 self.engine.register_app_command(topic, handler)
-        self.info(f"Serving Onion envelopes from {self.inbox or 'app commands'} "
+        else:
+            tmp = Path(self.inbox) / f"{SITES_FILE}.tmp"
+            tmp.write_text(json.dumps(self._sites))
+            os.replace(tmp, Path(self.inbox) / SITES_FILE)
+        self.info(f"Serving Onion envelopes on {self._sites} from {self.inbox or 'app commands'} "
                   f"(idle timeout {self.idle_timeout} s)")
         last_activity, served = time.monotonic(), 0
         while not self.abort_signal.triggered:

@@ -8,12 +8,18 @@ Docker (production: runs the envelope's v6 image unmodified, as a v6 node does):
 
     {
       "runner": "docker",
-      "allowed_images": ["harbor.example.org/onion/*"],  # required; fnmatch patterns ("*" = any)
+      "allowed_images": ["harbor.example.org/onion/mnist", "^harbor\\.example\\.org/onion/"],  # required
       "databases": [{"label": "default", "uri": "/data/mnist.csv", "type": "csv"}],
       "mounts": {"/data/mnist": "/mnt/mnist"},     # host path -> container path, read-only
       "env": {"DATA_PATH": "/mnt/mnist"},          # extra env vars (container paths)
       "docker": {"network": "none", "pull": "missing", "args": ["--gpus", "all"]}
     }
+
+``allowed_images`` uses the format of a vantage6 node's ``policies.allowed_algorithms``
+(:mod:`onion.allowlist`), so entries can be copied from a vantage6 node config: an image
+name allows that image (without a tag: any tag or digest of it), and an entry with
+regex characters is a regular expression matched at the start of the image. ``[]``
+allows nothing, ``[".*"]`` anything.
 
 File databases are mounted read-only at ``/mnt/data/<label>/<file name>``; other URIs
 (e.g. a database server) are passed on as they are.
@@ -32,12 +38,13 @@ or, for a simulation where all sites share one file, ``{"sites": {"site-1": {...
 """
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from onion.allowlist import image_allowed, validate
 
 SITE_CONFIG_ENV = "ONION_SITE_CONFIG"
 
@@ -87,7 +94,9 @@ class SiteConfig:
         if self.runner not in RUNNERS:
             raise ValueError(f"runner must be one of {RUNNERS}, not {self.runner!r}")
         if self.runner == "docker" and self.allowed_images is None:
-            raise ValueError('runner "docker" needs allowed_images (use ["*"] to allow any image)')
+            raise ValueError('runner "docker" needs allowed_images (use [".*"] to allow any image)')
+        if self.allowed_images is not None:
+            validate(self.allowed_images, "allowed_images")
 
     @classmethod
     def from_dict(cls, d: dict) -> "SiteConfig":
@@ -103,7 +112,7 @@ class SiteConfig:
             raise PermissionError(f"Package {package!r} is not allowed on this site")
 
     def check_allowed_image(self, image: str) -> None:
-        if not any(fnmatch.fnmatchcase(image, pattern) for pattern in self.allowed_images or []):
+        if not image_allowed(image, self.allowed_images or []):
             raise PermissionError(f"Image {image!r} is not allowed on this site")
 
 

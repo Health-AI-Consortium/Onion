@@ -10,8 +10,9 @@ from .serialization import pt_to_dict
 
 @algorithm_client
 def central(client: AlgorithmClient, config: dict, model_weights: dict = None) -> Any:
-    """FedAvg over ``config['participating_orgs']`` for ``config['num_rounds']`` rounds."""
-    participating_orgs = config["participating_orgs"]
+    """FedAvg over ``config['participating_orgs']`` (default: all organizations) for
+    ``config['num_rounds']`` rounds."""
+    participating_orgs = config.get("participating_orgs") or [org["id"] for org in client.organization.list()]
 
     if model_weights is None:
         model_weights = pt_to_dict(get_model(config).get_weights())

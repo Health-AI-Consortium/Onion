@@ -61,6 +61,7 @@ jobs:
       - name: Protocol, executor, bridge and flat vantage6 mock tests
         run: |
           uv run python -m test.test_protocol
+          uv run python -m test.test_allowlist
           uv run python -m test.test_executor
           uv run python -m test.test_bridge
           uv run python -m test.test_mnist_flat

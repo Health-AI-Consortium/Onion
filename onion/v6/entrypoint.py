@@ -44,9 +44,10 @@ def env(name: str, default: str | None = None) -> str | None:
 
 # --- bridge side: run the method's sub-central, its rounds on the Flare network ----
 
-def make_envelope(input_data: dict, package: str, image: str | None = None) -> Envelope:
-    """The envelope for a task input: one round on the sites below."""
-    return Envelope.from_v6_input(input_data, image=image, package=package)
+def make_envelope(input_data: dict, package: str, image: str | None = None,
+                  sites: list[str] | None = None) -> Envelope:
+    """The envelope for a task input: one round on ``sites`` below (None: all)."""
+    return Envelope.from_v6_input(input_data, image=image, package=package, sites=sites)
 
 
 def image_from_token(token_file: str | None) -> str | None:
@@ -80,8 +81,8 @@ def run_sub_central_on_flare(input_data: dict, package: str, image: str | None =
     from onion.bridge.flare import FlareBridge
     from onion.v6.sub_central import run_sub_central
 
-    with FlareBridge().rounds() as run_round:
-        return run_sub_central(package, input_data, run_round, image)
+    with FlareBridge().rounds() as network:
+        return run_sub_central(package, input_data, network, image)
 
 
 def run_bridge(package: str, input_data: dict) -> None:

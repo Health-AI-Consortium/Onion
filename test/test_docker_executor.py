@@ -34,7 +34,7 @@ def expect(exc_type, fn):
 
 
 def docker_site(**kwargs) -> SiteConfig:
-    return SiteConfig(runner="docker", allowed_images=["onion-*:dev"], docker=DockerSettings(pull="never"), **kwargs)
+    return SiteConfig(runner="docker", allowed_images=["onion-mnist", "^onion-echo:dev$"], docker=DockerSettings(pull="never"), **kwargs)
 
 
 def test_echo_env_and_mounts():
@@ -74,8 +74,9 @@ def test_isolation_and_errors():
     assert "not allowed" in str(e), e
     expect(ValueError, lambda: run_envelope(Envelope(method="echo", package="examples.echo"), site))
     expect(ValueError, lambda: SiteConfig(runner="docker"))  # no allowlist: refuse
-    expect(ValueError, lambda: SiteConfig.from_dict({"runner": "docker", "allowed_images": ["*"],
+    expect(ValueError, lambda: SiteConfig.from_dict({"runner": "docker", "allowed_images": [".*"],
                                                      "docker": {"pull": "sometimes"}}))
+    expect(ValueError, lambda: SiteConfig(runner="docker", allowed_images=["*"]))  # fnmatch-style: not a regex
     e = expect(RuntimeError, lambda: run_envelope(Envelope(method="nope", image=ECHO_IMAGE), site))
     assert "nope" in str(e), e
     print("docker: allowlist, isolation, errors: ok", flush=True)

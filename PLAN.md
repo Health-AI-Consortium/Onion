@@ -11,8 +11,8 @@ picks up from there. The numbers P1–P9 refer to the to-do list in
 - [x] Plan written (2026-12-07)
 - [x] Phase 0: leftover direct actions from the concern review (S8, D5, D12); one Flare job path (2026-12-07)
 - [x] Phase 1: sub-central only (P1) (2026-12-07)
-- [ ] Phase 2: site selection in the stand-in client (P3)
-- [ ] Phase 3: v6-compatible allowlists (P6)
+- [x] Phase 2: site selection in the stand-in client (P3) (2026-12-07)
+- [x] Phase 3: v6-compatible allowlists (P6) (2026-12-07)
 - [ ] Phase 4: runner hardening (P7)
 
 Backlog, in no particular order: P2, P4, P5, P8, P9 (see "Backlog").
@@ -173,6 +173,40 @@ causes problems.
     reaching the (mocked) top-layer client;
   - SimEnv: a sub-central that uses only one of two sites.
 
+### Status after phase 2 (2026-12-07)
+
+- `BridgeClient` is an `AlgorithmClient` (`onion/v6/sub_central.py`). It overrides
+  `task.create`/`get`, `result.from_task`, `wait_for_results` and
+  `organization.list`/`get`; everything else is inherited.
+  - It is built from the container's `TOKEN_FILE`, `HOST`, `PORT` and `API_PATH`.
+  - Without a server (no `HOST`), inherited calls raise a `RuntimeError` saying so.
+    Without a token, it uses an unsigned placeholder token. Construction doesn't
+    contact the server (checked).
+  - Organization ids are 1..n in site-name order. `task.create` needs a non-empty
+    `organizations` list of those ids, and an unknown id is an error that lists the
+    sites. `task.get`/`result.from_task` for other ids go to the server.
+- **Lower network:** `FlareBridge.rounds()` now yields the served job, which has
+  `run(envelope)` and `sites()`.
+  - The controller records `sample_clients()` once, when the job starts.
+  - It reports the sites through a new `onion.sites` app command (deployments) or an
+    inbox `sites.json` (simulator).
+  - The job script protocol has a `{"sites": true}` request.
+- **Envelope:** `sites: list[str] | None`, still protocol 3. The controller refuses
+  names that aren't sites of the job.
+- **Examples:** the top layer's org ids mean nothing below.
+  - The MNIST `central` now uses `client.organization.list()` when
+    `participating_orgs` isn't given, and `mnist_sub_central` overrides it to `None`.
+  - `echo.walk_central` takes `org_ids` (default: all).
+- **Test helper:** `onion.v6.mock.InProcessNetwork` is a pretend lower network for
+  in-process tests.
+- **Tests pass:**
+  - CI tests and lint. They cover `organization.list()`, a subset, an unknown or
+    missing id, and inherited calls reaching a stubbed server or failing without one.
+  - `test_flare_job`: the job's sites, a one-site round, an unknown site.
+  - Full `test_mnist_v6_central_flare`, including `walk` on one of two simulator
+    sites.
+  - `test_flare_prod`, including `walk` on site-2 only.
+
 ## Phase 3: v6-compatible allowlists (P6)
 
 Covers S1 and S2. Replace `fnmatch` in `SiteConfig.check_allowed_image` with the
@@ -192,6 +226,31 @@ site admin can copy entries from a v6 node config.
 - Put the matcher in one function, which phase 4 reuses for `allowed_packages`.
 
 Check: `test_executor` and `test_docker_executor` use the new patterns.
+
+### Status after phase 3 (2026-12-07)
+
+- `onion/allowlist.py` follows the rules of vantage6-node 4.15.3's
+  `DockerManager.is_docker_image_allowed`, read from the vantage6-node 4.15.3 wheel:
+  - An entry with any of `* \ ? $ ^ [ ] ( ) { } | +` is a regex, applied with
+    `re.match` (anchored at the start only, as in vantage6).
+  - Any other entry is an image name. It allows that exact image, or if it has no
+    tag, any tag or digest of it. The image-name parsing copies docker-py's (no
+    vantage6 or docker-py import, since the executor runs in the nvflare env). A CI
+    test checks it against vantage6's `get_image_name_wo_tag`.
+- **Differences from a vantage6 node, all fail-closed:**
+  - No registry digest comparison. A vantage6 node allows `img@sha256:X` for an entry
+    `img:1.0` if their registry digests are equal; Onion doesn't.
+  - An empty list allows nothing.
+  - Invalid regexes are a config error. That includes the old fnmatch-style `"*"`;
+    `".*"` allows anything.
+- `SiteConfig` validates `allowed_images` on load and uses `image_allowed`;
+  `fnmatch` is gone. `name_allowed` (same format, exact names) is ready for phase 4's
+  `allowed_packages`.
+- Tests pass:
+  - new `test_allowlist` (in CI);
+  - CI tests and lint;
+  - `test_docker_executor` and `test_mnist_v6_central_flare --docker`, with configs
+    now in v6 format (`onion-mnist`, `^onion-echo:dev$`).
 
 ## Phase 4: runner hardening (P7)
 

@@ -10,12 +10,15 @@
     def local(df, config, model_weights=None): ...
 
 The decorator changes nothing about how ``local`` runs on a regular node. On a bridge
-node, the Onion entrypoint runs ``central`` instead, in the bridge container, with the kwargs the top layer sent
-to ``local`` (merged with ``overrides``) and a stand-in client
-(:class:`onion.v6.sub_central.BridgeClient`): each ``client.task.create`` is one round
-on all sites of the lower network, and ``client.wait_for_results`` returns one result
-per site. Whatever ``central`` returns is the bridge's result, so it must look like
-what ``local`` returns: the top layer sees the whole lower network as one org.
+node, the Onion entrypoint runs ``central`` instead, in the bridge container, with the
+kwargs the top layer sent to ``local`` (merged with ``overrides``) and a client for the
+network below (:class:`onion.v6.sub_central.BridgeClient`): ``client.organization.list()``
+gives its sites as organizations 1..n, each ``client.task.create`` is one round on the
+sites of the given organizations, and ``client.wait_for_results`` returns one result
+per site. Organization ids from the top layer mean nothing below, so override them
+(e.g. ``{"config": {"participating_orgs": None}}`` if ``central`` then uses all
+organizations). Whatever ``central`` returns is the bridge's result, so it must look
+like what ``local`` returns: the top layer sees the whole lower network as one org.
 
 A bridge node only runs sub-centrals: a function the top layer sends to a bridge org
 must have one. The sub-central sees every site's result, in the bridge container on

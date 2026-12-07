@@ -20,7 +20,7 @@ import onion
 from onion.bridge.flare import FlareBridge, ServedJobScript
 from onion.protocol import Envelope
 from onion.sub_central import merge
-from onion.v6.mock import run_as_node
+from onion.v6.mock import InProcessNetwork, run_as_node
 from onion.v6.sub_central import BridgeClient, run_sub_central
 
 SITES = ["site-1", "site-2"]
@@ -39,16 +39,21 @@ args, _ = parser.parse_known_args()
 if os.environ.get("FAKE_EXIT"):  # e.g. the Flare job can't start
     sys.exit(int(os.environ["FAKE_EXIT"]))
 replies = os.fdopen(args.reply_fd, "w")
+sites = [f"site-{i + 1}" for i in range(args.n_clients)]
 for line in sys.stdin:
     request = json.loads(line)
+    if request.get("sites"):
+        replies.write(json.dumps({"ok": True, "sites": sites}) + "\\n")
+        replies.flush()
+        continue
     envelope = Envelope.load(request["envelope"])
     if os.environ.get("FAKE_JOB_LOG"):
         with open(os.environ["FAKE_JOB_LOG"], "a") as fp:
             fp.write(json.dumps({**envelope.to_dict(), "job": os.getpid()}) + "\\n")
     try:
         fn = getattr(importlib.import_module(envelope.package), envelope.method)
-        sites = [f"site-{i + 1}" for i in range(args.n_clients)]
-        result = {"results": [fn(*envelope.args, **envelope.kwargs) for _ in sites], "sites": sites}
+        targets = envelope.sites or sites
+        result = {"results": [fn(*envelope.args, **envelope.kwargs) for _ in targets], "sites": targets}
         open(request["output"], "w").write(json.dumps(result))
         reply = {"ok": True}
     except Exception as e:
@@ -71,7 +76,7 @@ def fake_nvflare_python(tmp: Path) -> Path:
 def fake_jwt(claims: dict) -> str:
     def b64(d):
         return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
-    return f"{b64({'alg': 'HS256'})}.{b64(claims)}.signature"
+    return f"{b64({'alg': 'HS256'})}.{b64(claims)}.c2lnbmF0dXJl"  # not verified, but must decode
 
 
 def expect(exc_type, fn):
@@ -123,8 +128,20 @@ def test_entrypoint():
         walk_rounds = jobs()
         assert [e["method"] for e in walk_rounds] == ["walk", "walk"], walk_rounds
         assert len({e["job"] for e in walk_rounds}) == 1, walk_rounds  # one job for both rounds
-        assert all((e["package"], e["image"]) == ("examples.echo", IMAGE) for e in walk_rounds), walk_rounds
+        assert all((e["package"], e["image"], e["sites"]) == ("examples.echo", IMAGE, SITES)
+                   for e in walk_rounds), walk_rounds
         assert "sub-central examples.echo.walk_central" in run.log, run.log
+
+        # a subset of the sites: organization 2 is site-2 (ids 1..n in site-name order)
+        run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0, "org_ids": [2]}}, bridge_env)
+        assert run.returncode == 0, run.log
+        assert run.output == {"value": 2.0, "n": 1, "rounds": 2, "sites": 1}, run.output
+        assert [e["sites"] for e in jobs()] == [["site-2"], ["site-2"]]
+
+        # an organization that isn't a site below: the run fails, before any round
+        run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"org_ids": [3]}}, bridge_env)
+        assert run.returncode != 0 and "not sites below this bridge" in run.log, run.log
+        assert "1=site-1, 2=site-2" in run.log and jobs() == [], run.log
 
         # a round fails on the sites: the run fails, with the reason in the log
         run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": "x"}}, bridge_env)
@@ -158,28 +175,45 @@ def test_bridge_settings():
 
 
 def test_sub_central():
-    sites = ["site-1", "site-2"]
-    rounds = []
+    network = InProcessNetwork(SITES)
+    result = run_sub_central("examples.echo", {"method": "walk", "kwargs": {"value": 1, "rounds": 5}}, network)
+    assert result["rounds"] == 2 and len(network.envelopes) == 2, result  # overrides win over the top layer's
+    assert network.envelopes[0].kwargs == {"value": 1} and network.envelopes[0].package == "examples.echo"
+    expect(ValueError, lambda: run_sub_central("examples.echo", {"method": "echo"}, network))  # no sub-central
 
-    def run_round(envelope: Envelope):
-        rounds.append(envelope)
-        import examples.echo as echo
-        return {"results": [getattr(echo, envelope.method)(**envelope.kwargs) for _ in sites], "sites": sites}
-
-    result = run_sub_central("examples.echo", {"method": "walk", "kwargs": {"value": 1, "rounds": 5}}, run_round)
-    assert result["rounds"] == 2 and len(rounds) == 2, result  # overrides win over the top layer's kwargs
-    assert rounds[0].kwargs == {"value": 1} and rounds[0].package == "examples.echo", rounds[0]
-
-    client = BridgeClient("examples.echo", run_round)
-    task = client.task.create(input_={"method": "echo", "kwargs": {"i": 1}}, organizations=[1, 2])
+    # the stand-in client: the sites below as organizations 1..n
+    token = fake_jwt({"sub": {"type": "container", "image": IMAGE, "organization_id": 7, "collaboration_id": 3}})
+    client = BridgeClient("examples.echo", InProcessNetwork(["site-b", "site-a"]), token=token)
+    assert client.organization.list() == [{"id": 1, "name": "site-a"}, {"id": 2, "name": "site-b"}]
+    assert client.organization.get(2) == {"id": 2, "name": "site-b"}
+    assert client.image == IMAGE and client.organization_id == 7  # from the token, as AlgorithmClient does
+    task = client.task.create(input_={"method": "echo", "kwargs": {"i": 1}}, organizations=[2])
     assert client.task.get(task["id"])["status"] == "completed"
+    assert client.network.envelopes[-1].sites == ["site-b"] and client.network.envelopes[-1].image == IMAGE
     results = client.wait_for_results(task["id"])
-    assert len(results) == len(sites) and results[0]["kwargs"] == {"i": 1}, results
+    assert len(results) == 1 and results[0]["kwargs"] == {"i": 1}, results
     assert client.result.from_task(task["id"]) == results
-    expect(NotImplementedError, lambda: client.organization.list())
-    expect(NotImplementedError, lambda: client.task.kill(1))
-    expect(ValueError, lambda: client.task.create(input_={}))  # no method
-    expect(ValueError, lambda: run_sub_central("examples.echo", {"method": "echo"}, run_round))
+    task = client.task.create(input_={"method": "echo"}, organizations=[2, 1, 2])
+    assert client.network.envelopes[-1].sites == ["site-a", "site-b"] and len(client.wait_for_results(task["id"])) == 2
+    for bad in ([3], [], None):  # not a site below; no organizations
+        expect(ValueError, lambda: client.task.create(input_={"method": "echo"}, organizations=bad))
+    expect(ValueError, lambda: client.task.create(input_={}, organizations=[1]))  # no method
+    expect(ValueError, lambda: client.organization.get(3))
+
+    # anything else is AlgorithmClient's own: it needs the top layer's server
+    e = expect(RuntimeError, lambda: client.collaboration.get())
+    assert "no vantage6 server" in str(e), e
+    from vantage6.algorithm.client import AlgorithmClient
+    requests = []
+    original = AlgorithmClient.request
+    AlgorithmClient.request = lambda self, endpoint, *args, **kwargs: requests.append(endpoint) or {"id": 0}
+    try:
+        client = BridgeClient("examples.echo", InProcessNetwork(SITES), token=token, host="http://v6", port=5000)
+        client.collaboration.get()
+        client.task.get(99)  # not one of this client's tasks
+    finally:
+        AlgorithmClient.request = original
+    assert requests == ["collaboration/3", "task/99"], requests
 
     expect(TypeError, lambda: onion.sub_central("central"))  # not a function
     assert merge({"config": {"a": 1, "b": 2}, "x": 1}, {"config": {"b": 3}}) == {"config": {"a": 1, "b": 3}, "x": 1}
@@ -191,6 +225,7 @@ def test_served_job_script():
         script = Path(tmp) / "fake_serve.py"
         script.write_text(FAKE_SERVE_SCRIPT)
         with ServedJobScript([sys.executable, str(script)], len(SITES)) as served:
+            assert served.sites() == SITES
             out = served.run(Envelope(method="echo", package="examples.echo", kwargs={"i": 1}))
             assert out["sites"] == SITES and out["results"][0]["kwargs"] == {"i": 1}
             e = expect(RuntimeError, lambda: served.run(Envelope(method="nope", package="examples.echo")))

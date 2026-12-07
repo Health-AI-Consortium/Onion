@@ -1,7 +1,7 @@
 """Wire format between layers.
 
 An :class:`Envelope` is what a bridge node sends to the network below it: one v6-style
-function call ("run ``method(*args, **kwargs)`` from ``package`` / ``image`` on the
+function call ("run ``method(*args, **kwargs)`` from ``package`` / ``image`` on these
 sites below me"), i.e. one round of a sub-central (:func:`onion.sub_central`). It
 carries nothing about the top layer's central logic.
 
@@ -15,7 +15,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-# 3: sub-central only; mode, reducer, feedback and sub_rounds are gone
+# 3: sub-central only (mode, reducer, feedback and sub_rounds are gone); sites added
 PROTOCOL_VERSION = 3
 
 
@@ -27,7 +27,13 @@ class Envelope:
     # how to find the code: a docker image (prod) and/or an importable package (sim/dev)
     image: str | None = None
     package: str | None = None
+    # names of the sites to run on; None: all sites of the network below
+    sites: list[str] | None = None
     version: int = PROTOCOL_VERSION
+
+    def __post_init__(self):
+        if self.sites is not None and (not isinstance(self.sites, list) or not self.sites):
+            raise ValueError("sites must be a non-empty list of site names, or None for all sites")
 
     # --- (de)serialisation ---------------------------------------------------
     def to_dict(self) -> dict:
@@ -56,7 +62,7 @@ class Envelope:
     # --- vantage6 interop ----------------------------------------------------
     @classmethod
     def from_v6_input(cls, input_: dict, image: str | None = None,
-                      package: str | None = None) -> "Envelope":
+                      package: str | None = None, sites: list[str] | None = None) -> "Envelope":
         """Build an envelope from a vantage6 task input (``{"method", "args", "kwargs"}``)."""
         if "method" not in input_:
             raise ValueError("vantage6 task input has no 'method'")
@@ -66,6 +72,7 @@ class Envelope:
             kwargs=dict(input_.get("kwargs", {})),
             image=image,
             package=package,
+            sites=sites,
         )
 
     def to_v6_input(self) -> dict:

@@ -32,9 +32,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from examples.mnist import local
 from onion.protocol import Envelope
-from onion.v6.mock import MockClient, mock_datasets, node_bridge, run_as_node
+from onion.v6.mock import InProcessNetwork, MockClient, mock_datasets, node_bridge, run_as_node
 from onion.v6.sub_central import run_sub_central
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,19 +72,16 @@ def check_sub_central_result(result: dict) -> None:
 
 def test_fake_sub_central_bridge():
     """Bridge that runs the sub-central in-process, its rounds on pretend sites."""
-    sites = [f"site-{i + 1}" for i in range(N_FLARE_SITES)]
-    calls, rounds = [], []
-
-    def run_round(envelope: Envelope):
-        rounds.append(envelope)
-        return {"results": [local(*envelope.args, **envelope.kwargs) for _ in sites], "sites": sites}
+    network = InProcessNetwork([f"site-{i + 1}" for i in range(N_FLARE_SITES)])
+    calls = []
 
     def bridge(envelope: Envelope):
         calls.append(envelope)
-        return run_sub_central(envelope.package, envelope.to_v6_input(), run_round)
+        return run_sub_central(envelope.package, envelope.to_v6_input(), network)
 
     result = run_central(bridge, num_rounds=2)
-    assert len(calls) == 2 and len(rounds) == 4, (len(calls), len(rounds))  # 2 sub-rounds per call
+    assert len(calls) == 2 and len(network.envelopes) == 4, (len(calls), len(network.envelopes))  # 2 per call
+    assert all(e.sites == network.sites() for e in network.envelopes), network.envelopes  # all sites below
     check_sub_central_result(result)
     print("fake sub-central bridge: ok", flush=True)
 
@@ -97,7 +93,7 @@ def site_config(i: int, docker: bool) -> dict:
     """Flare site i trains on MNIST partition i."""
     partition = str(PARTITIONS / f"partition_{i}")
     if docker:
-        return {"runner": "docker", "allowed_images": ["onion-mnist:*"], "docker": {"pull": "never"},
+        return {"runner": "docker", "allowed_images": ["onion-mnist"], "docker": {"pull": "never"},
                 "mounts": {partition: "/mnt/mnist"}, "env": {"DATA_PATH": "/mnt/mnist"}}
     return {"python": sys.executable, "env": {"DATA_PATH": partition}}
 
@@ -136,6 +132,14 @@ def test_flare_bridge_sub_central(node_env: dict):
           f"{result['metrics']['round 1']['client 1']['round 1']}", flush=True)
 
 
+def test_site_subset(node_env: dict):
+    """A sub-central that runs on one of the two Flare sites (organization 2 = site-2)."""
+    run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0, "org_ids": [2]}}, node_env)
+    assert run.returncode == 0, run.log[-2000:]
+    assert run.output == {"value": 2.0, "n": 1, "rounds": 2, "sites": 1}, run.output
+    print("sub-central on one of two Flare sites: ok", flush=True)
+
+
 def test_bridge_error(node_env: dict):
     """A failing algorithm on the Flare sites fails the bridge node's run, with the reason."""
     run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": "x"}}, node_env)
@@ -155,4 +159,5 @@ if __name__ == "__main__":
             node_env = bridge_node_env(Path(tmp), [f"site-{i + 1}" for i in range(N_FLARE_SITES)], docker)
             test_flare_bridge_sub_central(node_env)
             if not docker:
+                test_site_subset(node_env)
                 test_bridge_error(node_env)

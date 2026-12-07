@@ -111,17 +111,24 @@ def test_bridge_calls(poc: Poc):
     assert len(jobs) == 1 and jobs[0]["status"].startswith("FINISHED"), jobs  # stopped by the bridge
     print(f"sub-central: 2 rounds in 1 Flare job, {time.monotonic() - t0:.1f} s", flush=True)
 
+    # one of the two sites: organization 2 = site-2 (ECHO_N = 3): 0 + 3 + 3 = 6
+    run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": 0, "org_ids": [2]}}, bridge_env(poc))
+    assert run.returncode == 0, run.log[-2000:]
+    assert run.output == {"value": 6.0, "n": 3, "rounds": 2, "sites": 1}, run.output
+    assert len(poc.jobs()) == 2, poc.jobs()
+    print("sub-central on one of two sites: ok", flush=True)
+
     # a round fails on the sites: reported to the bridge run, the job still stopped
     run = run_as_node("examples.echo", {"method": "walk", "kwargs": {"value": "x"}}, bridge_env(poc))
     assert run.returncode != 0 and "examples.echo.walk" in run.log, run.log[-2000:]
     jobs = poc.jobs()
-    assert len(jobs) == 2 and all(j["status"].startswith("FINISHED") for j in jobs), jobs
+    assert len(jobs) == 3 and all(j["status"].startswith("FINISHED") for j in jobs), jobs
     print("failing round: reported to the bridge run", flush=True)
 
     # a method without a sub-central: refused before any Flare job starts
     run = run_as_node("examples.echo", {"method": "echo"}, bridge_env(poc))
     assert run.returncode != 0 and "has no @onion.sub_central" in run.log, run.log[-2000:]
-    assert len(poc.jobs()) == 2, poc.jobs()
+    assert len(poc.jobs()) == 3, poc.jobs()
     print("method without a sub-central: refused", flush=True)
 
 

@@ -1,96 +1,157 @@
 """Running a sub-central on a bridge node (:func:`onion.sub_central`).
 
-:class:`BridgeClient` stands in for vantage6's ``AlgorithmClient``: the parts a
-``central`` uses to run rounds, mapped onto the network below the bridge. A round runner
-(``run_round(envelope) -> {"results": [...], "sites": [...]}``, one result per site)
-does the actual work, e.g. ``FlareBridge.rounds()``, which keeps one Flare job for all
-rounds of a bridge call.
+:class:`BridgeClient` is vantage6's ``AlgorithmClient`` with the calls a ``central`` uses
+to run rounds mapped onto the network below the bridge. A :class:`LowerNetwork` runs
+those rounds, e.g. ``FlareBridge.rounds()``, which keeps one Flare job for all rounds of
+a bridge call.
 """
 from __future__ import annotations
 
+import base64
 import importlib
-from typing import Any, Callable
+import json
+import os
+from typing import Any, Protocol
+
+from vantage6.algorithm.client import AlgorithmClient
 
 from onion.protocol import Envelope
 from onion.sub_central import merge, sub_central_settings
 
-RoundRunner = Callable[[Envelope], Any]
 
-SUPPORTED = "task.create, task.get, wait_for_results and result.from_task"
+class LowerNetwork(Protocol):
+    def run(self, envelope: Envelope) -> dict:
+        """One round: ``{"results": [...], "sites": [...]}``, one result per site."""
 
-
-class _Unsupported:
-    def __init__(self, name: str):
-        self._name = name
-
-    def __getattr__(self, attr: str):
-        raise NotImplementedError(f"client.{self._name}.{attr} is not available to a sub-central on a "
-                                  f"bridge node (only {SUPPORTED})")
+    def sites(self) -> list[str]:
+        """The names of the network's sites, sorted."""
 
 
-class BridgeClient:
-    """Stand-in ``AlgorithmClient`` for a sub-central on a bridge node.
+def placeholder_token() -> str:
+    """An unsigned container token with an empty identity, for a client without a node."""
+    def b64(d: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+    return f"{b64({'alg': 'HS256', 'typ': 'JWT'})}.{b64({'sub': {}})}.none"
 
+
+class BridgeClient(AlgorithmClient):
+    """``AlgorithmClient`` for a sub-central on a bridge node.
+
+    The sites of the network below are pseudo-organizations, with ids 1..n in sorted
+    site-name order (stable within a bridge call):
+
+    - ``organization.list()`` / ``organization.get(id)``: those sites, ``{"id", "name"}``.
     - ``task.create(input_, organizations, ...)``: runs ``input_`` (a function of the
-      same package) as one round on all sites below the bridge, and blocks until it's
-      done. ``organizations`` (top-layer ids) is ignored: the lower network's sites
-      take part, whichever they are.
+      same package) as one round on the sites with those ids, and blocks until it's
+      done.
     - ``wait_for_results(task_id)`` / ``result.from_task(task_id)``: one result per
-      site.
+      site, in site-name order.
     - ``task.get(task_id)``: the task, ``status`` completed.
 
-    Anything else raises ``NotImplementedError``.
+    Everything else is ``AlgorithmClient``'s own: it goes to the vantage6 server with
+    the bridge container's token, so it describes the **top** layer (its
+    collaboration, its organizations and runs). Its ids can collide with the
+    pseudo-organizations' and the tasks' here. Without a server (``host`` None, e.g.
+    in tests) such calls raise ``RuntimeError``.
     """
 
-    def __init__(self, package: str, run_round: RoundRunner, image: str | None = None):
+    def __init__(self, package: str, network: LowerNetwork, image: str | None = None, token: str | None = None,
+                 host: str | None = None, port: int | str | None = None, path: str = "/api"):
+        super().__init__(token or placeholder_token(), host, port, path)
         self.package = package
-        self.image = image
-        self.run_round = run_round
+        self.network = network
+        self.image = image or self.image  # the image the rounds run (default: the token's)
+        self.has_server = host is not None
         self.tasks: dict[int, dict] = {}
         self.results: dict[int, list] = {}
-        self.task = self.Task(self)
-        self.result = self.Result(self)
+        self._sites: list[str] | None = None
+
+    @classmethod
+    def from_env(cls, package: str, network: LowerNetwork, image: str | None = None) -> "BridgeClient":
+        """With the token and server of the container (``TOKEN_FILE``, ``HOST``, ``PORT``,
+        ``API_PATH``, as ``@algorithm_client`` reads them), where available."""
+        token = None
+        token_file = os.environ.get("TOKEN_FILE")
+        if token_file and os.path.exists(token_file):
+            with open(token_file) as fp:
+                token = fp.read().strip() or None
+        return cls(package, network, image, token=token, host=os.environ.get("HOST"),
+                   port=os.environ.get("PORT"), path=os.environ.get("API_PATH", "/api"))
+
+    def request(self, *args, **kwargs) -> dict:
+        if not self.has_server:
+            endpoint = args[0] if args else kwargs.get("endpoint")
+            raise RuntimeError(f"no vantage6 server for this request ({endpoint}): only task.create, "
+                               "task.get, wait_for_results, result.from_task and organization.list/get "
+                               "work without one")
+        return super().request(*args, **kwargs)
 
     def wait_for_results(self, task_id: int, interval: float = 1) -> list:
         return self.result.from_task(task_id)
 
-    def __getattr__(self, name: str):
-        if name.startswith("__"):
-            raise AttributeError(name)
-        return _Unsupported(name)
+    # --- the network below as pseudo-organizations ---------------------------------
 
-    class Task:
-        def __init__(self, parent: "BridgeClient"):
-            self.parent = parent
+    def sites(self) -> list[str]:
+        if self._sites is None:
+            self._sites = sorted(self.network.sites())
+        return list(self._sites)
 
-        def create(self, input_: dict, organizations: list | None = None, name: str = "subtask",
-                   description: str = "", **_ignored) -> dict:
+    def site_organizations(self) -> list[dict]:
+        return [{"id": i + 1, "name": site} for i, site in enumerate(self.sites())]
+
+    def sites_of(self, organizations: list[int] | None) -> list[str]:
+        """The site names for organization ids, in site-name order."""
+        orgs = {org["id"]: org["name"] for org in self.site_organizations()}
+        if not organizations:
+            raise ValueError("task.create needs the organizations to run on "
+                             f"(the sites below this bridge: {self._describe(orgs)})")
+        unknown = [org for org in organizations if org not in orgs]
+        if unknown:
+            raise ValueError(f"organizations {unknown} are not sites below this bridge "
+                             f"(its sites: {self._describe(orgs)})")
+        return sorted({orgs[org] for org in organizations})
+
+    @staticmethod
+    def _describe(orgs: dict) -> str:
+        return ", ".join(f"{id_}={name}" for id_, name in orgs.items())
+
+    class Task(AlgorithmClient.Task):
+        def create(self, input_: dict, organizations: list[int] = None, name: str = "subtask",
+                   description: str = None) -> dict:
             from onion.v6.entrypoint import make_envelope
 
+            client = self.parent
             if not input_.get("method"):
                 raise ValueError("task input without a method")
-            task_id = len(self.parent.tasks) + 1
-            envelope = make_envelope(input_, self.parent.package, self.parent.image)
-            self.parent.results[task_id] = list(self.parent.run_round(envelope)["results"])
-            task = {"id": task_id, "name": name, "description": description, "status": "completed"}
-            self.parent.tasks[task_id] = task
+            sites = client.sites_of(organizations)
+            envelope = make_envelope(input_, client.package, client.image, sites=sites)
+            task_id = len(client.tasks) + 1
+            client.results[task_id] = list(client.network.run(envelope)["results"])
+            task = {"id": task_id, "name": name, "description": description or "", "status": "completed",
+                    "organizations": [org for org in client.site_organizations() if org["name"] in sites]}
+            client.tasks[task_id] = task
             return dict(task)
 
-        def get(self, id_: int, **_ignored) -> dict:
-            return dict(self.parent.tasks[id_])
+        def get(self, task_id: int) -> dict:
+            if task_id in self.parent.tasks:
+                return dict(self.parent.tasks[task_id])
+            return super().get(task_id)
 
-        def __getattr__(self, attr: str):
-            return getattr(_Unsupported("task"), attr)
-
-    class Result:
-        def __init__(self, parent: "BridgeClient"):
-            self.parent = parent
-
+    class Result(AlgorithmClient.Result):
         def from_task(self, task_id: int) -> list:
-            return list(self.parent.results[task_id])
+            if task_id in self.parent.results:
+                return list(self.parent.results[task_id])
+            return super().from_task(task_id)
 
-        def __getattr__(self, attr: str):
-            return getattr(_Unsupported("result"), attr)
+    class Organization(AlgorithmClient.Organization):
+        def list(self) -> list[dict]:
+            return self.parent.site_organizations()
+
+        def get(self, id_: int) -> dict:
+            for org in self.parent.site_organizations():
+                if org["id"] == id_:
+                    return dict(org)
+            raise ValueError(f"organization {id_} is not a site below this bridge")
 
 
 def sub_central_of(package: str, method: str) -> dict | None:
@@ -98,11 +159,13 @@ def sub_central_of(package: str, method: str) -> dict | None:
     return sub_central_settings(getattr(importlib.import_module(package), method, None))
 
 
-def run_sub_central(package: str, input_data: dict, run_round: RoundRunner, image: str | None = None) -> Any:
+def run_sub_central(package: str, input_data: dict, network: LowerNetwork, image: str | None = None,
+                    client: BridgeClient | None = None) -> Any:
     """Run the sub-central of ``input_data["method"]`` with a :class:`BridgeClient`.
 
     It gets the task's args and kwargs (kwargs merged with the decorator's overrides);
-    its return value is the bridge's result.
+    its return value is the bridge's result. The client is made from the container's
+    env (:meth:`BridgeClient.from_env`) unless one is given.
     """
     settings = sub_central_of(package, input_data["method"])
     if settings is None:
@@ -110,7 +173,7 @@ def run_sub_central(package: str, input_data: dict, run_round: RoundRunner, imag
     central = settings["central"]
     args = list(input_data.get("args") or [])
     kwargs = merge(input_data.get("kwargs") or {}, settings["overrides"])
-    client = BridgeClient(package, run_round, image)
+    client = client or BridgeClient.from_env(package, network, image)
     if getattr(central, "wrapped_in_algorithm_client_decorator", False):
         return central(*args, mock_client=client, **kwargs)
     return central(client, *args, **kwargs)

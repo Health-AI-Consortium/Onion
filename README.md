@@ -71,14 +71,22 @@ NVIDIA FLARE**:
   however many rounds it runs. A method without a sub-central fails on a bridge node.
 - `onion.flare`: the generic Flare side, with nothing application-specific in it.
   `OnionExecutor` runs any v6 algorithm on a Flare site: the unmodified v6 image with
-  `docker run` (sites allowlist images), or a local package in dev. Per-site data is
+  `docker run` (sites allowlist images in the format of a vantage6 node's
+  `allowed_algorithms`, so entries can be copied), or a local package in dev. Per-site data is
   configured like a v6 node's databases. `OnionController` sends each round's envelope
   to all sites and collects one result per site.
 - Sub-central: mark `local` with `@onion.sub_central(central, overrides=...)` and the
-  bridge node runs your own `central` one layer down, with a stand-in client: each
-  `task.create` is one round on all Flare sites, and `wait_for_results` gives one
-  result per site. Its return value goes up as one org's result. `overrides` changes
-  the kwargs one layer down, e.g. fewer rounds.
+  bridge node runs your own `central` one layer down. Its client is vantage6's
+  `AlgorithmClient`, except for the network below:
+  - `organization.list()` gives the Flare sites as organizations 1..n, in site-name
+    order;
+  - `task.create(organizations=...)` is one round on those sites;
+  - `wait_for_results` gives one result per site.
+
+  Its return value goes up as one org's result. `overrides` changes the kwargs one
+  layer down, e.g. fewer rounds, or no top-layer organization ids. Other client calls
+  go to the top layer's vantage6 server, so they describe the top layer, and their
+  ids can collide with the sites' pseudo-ids.
 - Where per-site results go: the sub-central sees every Flare site's result, in the
   bridge container on the vantage6 bridge node. Only its return value goes to the top
   layer. The Flare server doesn't combine results itself, so a Flare network that
@@ -113,9 +121,10 @@ its own sub-network underneath).
 | `onion/v6/entrypoint.py` | Entrypoint for algorithm images (replaces `wrap_algorithm()`): runs sub-centrals on bridge nodes. |
 | `onion/bridge/flare.py` | `FlareBridge`: runs Onion's Flare job script (`onion/flare/job.py`) in the nvflare venv for one bridge call, configured by `ONION_FLARE_*` env vars. |
 | `onion/bridge/v6.py` | v6 → v6 bridge: forwards an envelope to a lower vantage6 server. |
-| `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs. |
+| `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs; `InProcessNetwork`, a pretend lower network. |
 | `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
 | `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`): runner (docker or python), allowed images/packages, databases, mounts, extra env. |
+| `onion/allowlist.py` | Allowlists in the format of a vantage6 node's `allowed_algorithms` (regexes or image names), so site admins can copy entries from a v6 node config. |
 | `onion/flare/controller.py` | `OnionController`: Flare server workflow that runs envelopes as they arrive (app commands or an inbox dir): sends each to all sites and collects one result per site. |
 | `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor). |
 | `onion/flare/job.py` | The bridge's job script: one Flare job per bridge call, in the simulator or on a deployment (`--env prod`); envelopes on stdin, one round each. |
@@ -124,7 +133,7 @@ its own sub-network underneath).
 | `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, `walk` with a sub-central) for testing the plumbing. |
 | `examples/mnist_sub_central/` | The MNIST example with a sub-central: `local` marked `@onion.sub_central(central)` (2 rounds of the example's own FedAvg on the bridge node). |
 | `onion/sub_central.py` | `@onion.sub_central`. |
-| `onion/v6/sub_central.py` | Runs a sub-central on a bridge node with a stand-in `AlgorithmClient` (`task.create` = one round below the bridge). |
+| `onion/v6/sub_central.py` | Runs a sub-central on a bridge node with `BridgeClient`, an `AlgorithmClient` whose organizations are the sites below (`task.create` = one round on them). |
 | `experiments/flare_top/` | Earlier Flare-on-top experiment; unmaintained. |
 | `main.py` | Runs the example's `central` on a real vantage6 server (reads `credentials.py`). |
 | `Dockerfile` | vantage6 algorithm image (based on `algorithm-base:4.15`) for `examples.mnist`, with the Onion entrypoint. |
@@ -190,6 +199,7 @@ Run from the repository root:
 
 ```bash
 uv run python -m test.test_protocol       # envelope format, no platforms needed
+uv run python -m test.test_allowlist      # site allowlists in the vantage6 node format
 uv run python -m test.test_executor       # OnionExecutor without Flare
 uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake Flare job), sub-central
 uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
@@ -199,7 +209,7 @@ uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v
 .venv-nvf/bin/python -m test.test_flare_job  # the bridge's Flare job (OnionController + OnionExecutor) in the simulator
 ```
 
-`test_protocol`, `test_executor`, `test_bridge` and `test_mnist_flat` run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
+`test_protocol`, `test_allowlist`, `test_executor`, `test_bridge` and `test_mnist_flat` run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
 bridge, no Flare). The Flare tests need `.venv-nvf` and the MNIST partitions
 (`python -m test.test_data.load_MNIST`).
 

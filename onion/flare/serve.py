@@ -4,9 +4,13 @@ A bridge call (e.g. a sub-central's) can run several rounds. The bridge starts t
 script once per call (:class:`onion.bridge.flare.FlareBridge.rounds`), which starts one
 *served* Onion job (:class:`~onion.flare.controller.OnionController`) and relays:
 
-- requests: JSON lines on stdin, ``{"envelope": <file>, "output": <file>}``;
-- replies: JSON lines on ``--reply_fd``, ``{"ok": true}`` (the bridge result is in the
-  output file) or ``{"error": "..."}`` (that round failed; the job keeps serving).
+- requests: JSON lines on stdin, ``{"envelope": <file>, "output": <file>}`` (run one
+  round), or ``{"sites": true}`` (the job's sites);
+- replies: JSON lines on ``--reply_fd``, ``{"ok": true}`` (the round's result is in
+  the output file), ``{"ok": true, "sites": [...]}``, or ``{"error": "..."}`` (that
+  request failed; the job keeps serving).
+
+The job starts at the first request.
 
 At EOF on stdin it stops the job and exits. Runs in the nvflare environment.
 
@@ -25,7 +29,7 @@ import uuid
 from pathlib import Path
 from typing import IO
 
-from onion.flare.controller import STATUS, STOP, STOP_FILE, SUBMIT
+from onion.flare.controller import SITES, SITES_FILE, STATUS, STOP, STOP_FILE, SUBMIT
 from onion.flare.recipe import OnionRecipe
 from onion.protocol import Envelope
 
@@ -71,6 +75,14 @@ class SimServedJob:
                 raise RuntimeError(f"the Flare simulator ended ({self._error or 'no error'})")
             time.sleep(self.poll)
         return json.loads(output.read_text())
+
+    def sites(self) -> list[str]:
+        path = self.inbox / SITES_FILE  # written by the controller when the job runs
+        while not path.exists():
+            if not self._thread.is_alive():
+                raise RuntimeError(f"the Flare simulator ended ({self._error or 'no error'})")
+            time.sleep(self.poll)
+        return json.loads(path.read_text())
 
     def stop(self) -> None:
         (self.inbox / STOP_FILE).touch()
@@ -135,6 +147,9 @@ class ProdServedJob:
             time.sleep(self.poll)
         return state["output"]
 
+    def sites(self) -> list[str]:
+        return self._command(SITES, {})["sites"]
+
     def stop(self, timeout: float = 60) -> None:
         try:
             if self.job_id is not None:
@@ -169,10 +184,13 @@ def serve(job, requests: IO[str], replies: IO[str]) -> int:
                         start_error = f"{type(e).__name__}: {e}"
                         raise
                     started = True
-                result = bridge_result(job.run(Envelope.load(request["envelope"])))
-                Path(request["output"]).write_text(json.dumps(result))
-                reply = {"ok": True}
-                served += 1
+                if request.get("sites"):
+                    reply = {"ok": True, "sites": job.sites()}
+                else:
+                    result = bridge_result(job.run(Envelope.load(request["envelope"])))
+                    Path(request["output"]).write_text(json.dumps(result))
+                    reply = {"ok": True}
+                    served += 1
             except Exception as e:
                 reply = {"error": f"{type(e).__name__}: {e}"}
             replies.write(json.dumps(reply) + "\n")

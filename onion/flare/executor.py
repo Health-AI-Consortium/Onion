@@ -11,7 +11,7 @@ node encodes them, for one of two runners (``runner`` in the site config,
 
 - ``docker`` (production): ``docker run`` of the envelope's image, **unmodified**, with
   its own entrypoint (``wrap_algorithm()`` or the Onion entrypoint). The image must
-  match the site's ``allowed_images``; the run gets no network by default, the run
+  be allowed by the site's ``allowed_images`` (vantage6 node format, :mod:`onion.allowlist`); the run gets no network by default, the run
   files under ``/mnt/onion`` and the site's data mounted read-only.
 - ``python`` (dev/sim): a subprocess calling vantage6's ``wrap_algorithm()`` with the
   envelope's package (``PKG_NAME``) and the site's interpreter (the nvflare env can't
