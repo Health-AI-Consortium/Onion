@@ -50,6 +50,6 @@ ENV ONION_NVFLARE_PYTHON=/opt/onion-nvf/bin/python
 # ENV CUDA_MODULE_LOADING=LAZY
 
 
-# Onion entrypoint: wrap_algorithm() on regular nodes; on a Flare bridge node
-# (ONION_FLARE_* set) it runs the method's sub-central, its rounds on the Flare network below.
+# Onion entrypoint: wrap_algorithm() on regular nodes; on a bridge node (ONION_FLARE_* or
+# ONION_V6_* set) it runs the method's sub-central, its rounds on the network below.
 CMD ["python", "-m", "onion.v6.entrypoint"]

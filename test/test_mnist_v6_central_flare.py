@@ -35,7 +35,7 @@ from pathlib import Path
 from onion.protocol import Envelope
 from onion.v6.mock import InProcessNetwork, node_bridge, run_as_node
 from onion.v6.sub_central import run_sub_central
-from test.mnist_chain import PARTITIONS, ROOT, check_sub_central_result, run_central
+from test.mnist_chain import BRIDGE_ORG, PARTITIONS, ROOT, check_sub_central_result, run_central
 
 NVFLARE_PYTHON = Path(os.environ.get("ONION_NVFLARE_ENV", ROOT / ".venv-nvf")) / "bin" / "python"
 N_FLARE_SITES = 2
@@ -50,10 +50,10 @@ def test_fake_sub_central_bridge():
         calls.append(envelope)
         return run_sub_central(envelope.package, envelope.to_v6_input(), network)
 
-    result = run_central(bridge, num_rounds=2)
+    result = run_central({BRIDGE_ORG: bridge}, num_rounds=2)
     assert len(calls) == 2 and len(network.envelopes) == 4, (len(calls), len(network.envelopes))  # 2 per call
     assert all(e.sites == network.sites() for e in network.envelopes), network.envelopes  # all sites below
-    check_sub_central_result(result, N_FLARE_SITES)
+    check_sub_central_result(result, {BRIDGE_ORG: N_FLARE_SITES})
     print("fake sub-central bridge: ok", flush=True)
 
 
@@ -94,11 +94,11 @@ def test_flare_bridge_sub_central(node_env: dict):
     old = os.environ.get("DATA_PATH")
     os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")
     try:
-        result = run_central(bridge, num_rounds=2)
+        result = run_central({BRIDGE_ORG: bridge}, num_rounds=2)
     finally:
         os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
     assert len(calls) == 2, len(calls)
-    check_sub_central_result(result, N_FLARE_SITES)
+    check_sub_central_result(result, {BRIDGE_ORG: N_FLARE_SITES})
     print(f"v6 central -> bridge node (sub-central) -> flare: final round metrics "
           f"{result['metrics']['round 1']['client 0']}, Flare network: "
           f"{result['metrics']['round 1']['client 1']['round 1']}", flush=True)

@@ -15,8 +15,9 @@ What it does depends on the node:
   Flare job per bridge call) or a vantage6 network
   (:class:`onion.bridge.v6.V6Bridge`). Its return value is this run's result. A method
   without a sub-central fails: a bridge node has no data of its own, and only the
-  user's code decides how its sites' results are combined. A node configured as both
-  kinds of bridge fails.
+  user's code decides how its sites' results are combined. The kind of bridge is this
+  node's own setting, so the bridge orgs of one collaboration can be of different kinds
+  (e.g. a v6 one and a Flare one); a single node configured as both kinds fails.
 
 Env vars on a bridge node (plain or base32-encoded like the node's own): the
 ``ONION_FLARE_*`` settings of :class:`~onion.bridge.flare.FlareBridge` or the

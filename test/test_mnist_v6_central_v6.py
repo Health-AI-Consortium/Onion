@@ -20,7 +20,7 @@ from onion.bridge.v6 import V6Network
 from onion.protocol import Envelope
 from onion.v6.mock import FakeUserClient
 from onion.v6.sub_central import run_sub_central
-from test.mnist_chain import PARTITIONS, check_sub_central_result, run_central
+from test.mnist_chain import BRIDGE_ORG, PARTITIONS, check_sub_central_result, run_central
 
 IMAGE = "registry.example.org/onion/mnist:dev"
 COLLABORATION = 2
@@ -42,11 +42,11 @@ def test_v6_bridge_sub_central():
         # the bridge node's image (on a real node: its token's image claim)
         return run_sub_central(envelope.package, envelope.to_v6_input(), V6Network(lower, COLLABORATION), IMAGE)
 
-    result = run_central(bridge, num_rounds=2)
+    result = run_central({BRIDGE_ORG: bridge}, num_rounds=2)
     assert len(calls) == 2 and len(lower.tasks) == 4, (len(calls), len(lower.tasks))  # 2 rounds per call
     assert all(sorted(t["organizations"]) == sorted(LOWER_ORGS) and t["image"] == IMAGE for t in lower.tasks)
     assert all(t["input_"]["method"] == "local" for t in lower.tasks)
-    check_sub_central_result(result, len(LOWER_ORGS))
+    check_sub_central_result(result, {BRIDGE_ORG: len(LOWER_ORGS)})
     print(f"v6 central -> bridge node (sub-central) -> lower v6: final round metrics "
           f"{result['metrics']['round 1']['client 0']}, lower network: "
           f"{result['metrics']['round 1']['client 1']['round 1']}", flush=True)

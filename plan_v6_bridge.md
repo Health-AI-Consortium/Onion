@@ -230,6 +230,24 @@ vantage6.client"` works in the built image.
 - `PLAN.md`: add this as a phase with a progress line and a "Status after" note, as
   for phases 0–4.
 
+### Status after phase 4 (2026-12-08)
+
+- README:
+  - status;
+  - entrypoint bullet, with both bridge kinds;
+  - sub-central bullet;
+  - `onion.bridge.v6`;
+  - layout table;
+  - new "v6 bridge node" section with the `ONION_V6_*` table;
+  - test list and the list of CI tests.
+
+  The old `SERVER_URL`... rows are gone from the "Configure" table.
+- `.env.example`: `ONION_V6_*` (commented out); the `ONION_NVFLARE_ENV` note fixed.
+- Dockerfile CMD comment; `review_followups.md`: two items marked resolved; `PLAN.md`:
+  progress line, a short section, and the bridge node admin's changes.
+- Left: run `test.test_v6_prod` once two servers are set up. That also confirms the
+  server's response shapes (see phase 2).
+
 ## Decisions (2026-12-08)
 
 1. Env vars are named `ONION_V6_*`.

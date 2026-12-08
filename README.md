@@ -56,7 +56,8 @@ the earlier design and phases.
 ## Current status
 
 Onion is in **early development**, currently focused on **vantage6 (v4.x) on top of
-NVIDIA FLARE**:
+NVIDIA FLARE**. For testing the layering on vantage6 infrastructure alone, the network
+below a bridge can also be **another vantage6 network** (v6 → v6):
 
 - `examples/mnist`: a plain vantage6 algorithm (FedAvg on a small PyTorch CNN on MNIST),
   free of Onion-specific code. Runs on a flat (mocked) vantage6 network.
@@ -64,11 +65,17 @@ NVIDIA FLARE**:
   below a bridge.
 - `onion.protocol`: the envelope format passed between layers.
 - `onion.v6.entrypoint`: replaces `wrap_algorithm()` in the algorithm image. On a bridge
-  node (`ONION_FLARE_STARTUP_KIT` or `ONION_FLARE_ENV` set) it runs the method's
-  sub-central, with each of its rounds on the lower network (`SimEnv`, or a real
-  deployment through the admin startup kit). It uses a second venv in the image that
-  has nvflare (the `nvflare` dependency group). One bridge call is one Flare job,
-  however many rounds it runs. A method without a sub-central fails on a bridge node.
+  node it runs the method's sub-central, with each of its rounds on the lower network.
+  A method without a sub-central fails on a bridge node. Each node's own settings decide
+  its kind of bridge, so one collaboration can have bridge orgs of different kinds
+  (e.g. one to a v6 network and one to a Flare network; `test_mnist_v6_central_mixed`).
+  A single node configured as both fails:
+  - Flare (`ONION_FLARE_STARTUP_KIT` or `ONION_FLARE_ENV` set): rounds run in `SimEnv`,
+    or on a real deployment through the admin startup kit. It uses a second venv in
+    the image that has nvflare (the `nvflare` dependency group). One bridge call is
+    one Flare job, however many rounds it runs.
+  - vantage6 (`ONION_V6_SERVER_URL` set): each round is a task on a lower vantage6
+    server, see "v6 bridge node" below.
 - `onion.flare`: the generic Flare side, with nothing application-specific in it.
   `OnionExecutor` runs any v6 algorithm on a Flare site: the unmodified v6 image with
   `docker run` (sites allowlist images in the format of a vantage6 node's
@@ -80,7 +87,8 @@ NVIDIA FLARE**:
 - Sub-central: mark `local` with `@onion.sub_central(central, overrides=...)` and the
   bridge node runs your own `central` one layer down. Its client is vantage6's
   `AlgorithmClient`, except for the network below:
-  - `organization.list()` gives the Flare sites as organizations 1..n, in site-name
+  - `organization.list()` gives the sites below (Flare sites, or the lower v6
+    collaboration's organizations, by name) as organizations 1..n, in site-name
     order;
   - `task.create(organizations=...)` is one round on those sites;
   - `wait_for_results` gives one result per site.
@@ -93,12 +101,15 @@ NVIDIA FLARE**:
   bridge container on the vantage6 bridge node. Only its return value goes to the top
   layer. The Flare server doesn't combine results itself, so a Flare network that
   requires that no per-site result ever leaves its server can't join this way.
-- `onion.bridge.v6`: forwards an envelope to a lower vantage6 network.
+- `onion.bridge.v6`: the v6 → v6 bridge. `V6Bridge` logs in to the lower server as a
+  user; `V6Network` runs each round as one task on the organizations of that round's
+  sites, with the bridge's own image, and returns their results in site-name order.
 
 Not tested yet: a real vantage6 bridge node. The tests run the entrypoint as a
 subprocess the way a node would, and the full chain with a mocked top-level vantage6,
 the real entrypoint as a bridge node, and the Flare simulator or a local Flare
-deployment (`nvflare poc`).
+deployment (`nvflare poc`). The v6 → v6 chain runs against a fake lower server;
+`test.test_v6_prod` is the manual test on two real servers.
 
 ## Roadmap
 
@@ -122,8 +133,9 @@ its own sub-network underneath).
 | `onion/protocol.py` | `Envelope`: the function call (one round) a bridge sends to the network below. |
 | `onion/v6/entrypoint.py` | Entrypoint for algorithm images (replaces `wrap_algorithm()`): runs sub-centrals on bridge nodes. |
 | `onion/bridge/flare.py` | `FlareBridge`: runs Onion's Flare job script (`onion/flare/job.py`) in the nvflare venv for one bridge call, configured by `ONION_FLARE_*` env vars. |
-| `onion/bridge/v6.py` | v6 → v6 bridge: forwards an envelope to a lower vantage6 server. |
-| `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs; `InProcessNetwork`, a pretend lower network. |
+| `onion/bridge/__init__.py` | `bridge_from_env`: which bridge (if any) this node is configured as. |
+| `onion/bridge/v6.py` | `V6Bridge`, `V6Network`: v6 → v6 bridge, each round a task on a lower vantage6 server (`ONION_V6_*` settings). |
+| `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs; `InProcessNetwork`, a pretend lower network; `FakeUserClient`, a pretend lower vantage6 server. |
 | `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
 | `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`, required: without one a site runs nothing): runner (docker, the default, or python for dev), the runner's allowlist (`allowed_images` or `allowed_packages`, both required), databases, mounts, extra env. |
 | `onion/allowlist.py` | Allowlists in the format of a vantage6 node's `allowed_algorithms` (regexes or image names), so site admins can copy entries from a v6 node config. |
@@ -187,13 +199,10 @@ cp .env.example .env
 | Variable | Description |
 | --- | --- |
 | `DATA_PATH` | Directory with this node's MNIST IDX files (example only). Defaults to `test/test_data/MNIST`. |
-| `ONION_NVFLARE_ENV` | Location of the nvflare environment for the Flare tests. Defaults to `.venv-nvf`. |
-| `SERVER_URL` | URL of the lower vantage6 server (v6 → v6 bridge). |
-| `SERVER_PORT` | Port of the (sub-)server. |
-| `SERVER_API` | API path, e.g. `/api`. |
-| `USERNAME` | Username for authenticating against the server. |
-| `PASSWORD` | Password for authenticating against the server. |
-| `PRIVATE_KEY` | Path to a private key, used when the collaboration has encryption enabled. |
+| `ONION_NVFLARE_ENV` | Location of the nvflare environment for the Flare tests. Defaults to `.venv-nvf`. (A bridge node itself uses `ONION_NVFLARE_PYTHON`, set in the image.) |
+
+The bridge settings (`ONION_FLARE_*`, `ONION_V6_*`) are per bridge node, in its node
+config; see "Running against real servers".
 
 ### Run the tests
 
@@ -204,15 +213,21 @@ uv run python -m test.test_protocol       # envelope format, no platforms needed
 uv run python -m test.test_allowlist      # site allowlists in the vantage6 node format
 uv run python -m test.test_executor       # OnionExecutor without Flare
 uv run python -m test.test_bridge         # entrypoint on regular/bridge nodes (fake Flare job), sub-central
+uv run python -m test.test_v6_bridge      # v6 -> v6 bridge against a fake lower vantage6 server
 uv run python -m test.test_docker_executor  # executor's docker runner (needs docker; builds the images)
 uv run python -m test.test_flare_prod     # bridge in prod mode on a local Flare deployment (nvflare poc; ~5 min)
 uv run python -m test.test_mnist_flat     # example on a flat mocked vantage6 network
 uv run python -m test.test_mnist_v6_central_flare  # full chain: v6 central -> v6 local + bridge node -> Flare (SimEnv); add --docker for docker on the sites
+uv run python -m test.test_mnist_v6_central_v6     # full chain, all vantage6: bridge node -> fake lower v6 server
+uv run python -m test.test_mnist_v6_central_mixed  # one v6 top layer over a v6 bridge org and a Flare bridge org (SimEnv); --fast: no Flare
+uv run python -m test.test_v6_prod <config.json>   # v6 -> v6 on two real vantage6 servers (manual; see its docstring)
 .venv-nvf/bin/python -m test.test_flare_job  # the bridge's Flare job (OnionController + OnionExecutor) in the simulator
 ```
 
-`test_protocol`, `test_allowlist`, `test_executor`, `test_bridge` and `test_mnist_flat` run in CI, plus `test_mnist_v6_central_flare --fast` (fake in-process
-bridge, no Flare). The Flare tests need `.venv-nvf` and the MNIST partitions
+`test_protocol`, `test_allowlist`, `test_executor`, `test_bridge`, `test_v6_bridge`,
+`test_mnist_flat` and `test_mnist_v6_central_v6` run in CI, plus
+`test_mnist_v6_central_flare --fast` (fake in-process bridge, no Flare) and
+`test_mnist_v6_central_mixed --fast`. The Flare tests need `.venv-nvf` and the MNIST partitions
 (`python -m test.test_data.load_MNIST`).
 
 The tests subsample the data (`max_samples`) to keep them quick.
@@ -233,6 +248,28 @@ the container) or, for testing, `ONION_FLARE_ENV=sim` + `ONION_FLARE_N_CLIENTS`.
 steps will be documented once the deployment flow is finalized; open points are in
 `PLAN.md` (the backlog, e.g. P2: a real deployment run) and
 `archive/concern_review_response.md`.
+
+### v6 bridge node
+
+For testing, a bridge node can also run its sub-central's rounds on a **lower vantage6
+network**: a collaboration on another vantage6 server. The bridge logs in there as a
+user and runs each round as a task on the organizations of that round's sites, with
+the same image; the lower nodes run it like any other task. Set these in the bridge
+node's `algorithm_env` (see `onion/bridge/v6.py`, `V6Bridge`):
+
+| Variable | Description |
+| --- | --- |
+| `ONION_V6_SERVER_URL` | URL of the lower server. Setting it makes the node a v6 bridge node. |
+| `ONION_V6_SERVER_PORT`, `ONION_V6_API_PATH` | Port and API path. Default `443`, `/api`. |
+| `ONION_V6_USERNAME`, `ONION_V6_PASSWORD` | The bridge's user on the lower server (required). It needs to create tasks in the collaboration and see its organizations and runs. |
+| `ONION_V6_COLLABORATION` | Id of the lower collaboration (required). |
+| `ONION_V6_ORGANIZATIONS` | Comma-separated organization ids of that collaboration that are sites below this bridge. Default: all. |
+| `ONION_V6_DATABASES` | JSON list of databases for the lower tasks. Default `[{"label": "default"}]`. |
+| `ONION_V6_PRIVATE_KEY` | Path (in the container) to the private key, if the lower collaboration is encrypted. |
+| `ONION_V6_TIMEOUT` | Seconds a round may take; then its task is killed and the bridge call fails. Default: no limit. |
+
+The image includes `vantage6-client` for this. The lower nodes must allow the image,
+and the bridge node must be able to reach the lower server.
 
 ## Contributing
 

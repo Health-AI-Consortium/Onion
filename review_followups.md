@@ -50,14 +50,18 @@ decorator arguments are also more defence than needed.
 - `examples/mnist/serialization.encode_config` is only used by `experiments/`.
 
 ## Dead / stale code and files
-- `onion/bridge/v6.py` (`connect_from_env`, `run_on_v6`): only mentioned in
-  docstrings, never called or tested. Delete it, or mark it as unfinished.
+- ~~`onion/bridge/v6.py` (`connect_from_env`, `run_on_v6`): only mentioned in
+  docstrings, never called or tested. Delete it, or mark it as unfinished.~~
+  Resolved (2026-12-08): rewritten as the v6 → v6 bridge (`V6Bridge`, `V6Network`),
+  wired into the entrypoint and tested; see `plan_v6_bridge.md`.
 - `experiments/flare_top/`: broken. It refers to a `client.py` that doesn't exist and
   has unused imports.
 - `model.pt`, `config.json` (keys like `network_depth`, `encryption`) at the repo root:
   not referenced by anything.
-- `.env.example` documents `ONION_NVFLARE_ENV` as the bridge's nvflare env; the code
-  reads `ONION_NVFLARE_PYTHON` (the tests use `ONION_NVFLARE_ENV`).
+- ~~`.env.example` documents `ONION_NVFLARE_ENV` as the bridge's nvflare env; the code
+  reads `ONION_NVFLARE_PYTHON` (the tests use `ONION_NVFLARE_ENV`).~~ Resolved
+  (2026-12-08): `.env.example` and the README now say `ONION_NVFLARE_ENV` is for the
+  tests and the bridge uses `ONION_NVFLARE_PYTHON`.
 - `.gitignore` mentions `deploy/nvflare-env/install.sh`, which doesn't exist.
 - `pyproject.toml`: the description is "Add your description here";
   `vantage6-algorithm-store` is probably not needed; `kagglehub` (via the `examples`

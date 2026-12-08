@@ -14,6 +14,7 @@ picks up from there. The numbers P1–P9 refer to the to-do list in
 - [x] Phase 2: site selection in the stand-in client (P3) (2026-12-07)
 - [x] Phase 3: v6-compatible allowlists (P6) (2026-12-07)
 - [x] Phase 4: runner hardening (P7) (2026-12-07)
+- [x] v6 → v6 bridge, for testing (2026-12-08; plan and status: `plan_v6_bridge.md`)
 
 Backlog, in no particular order: P2, P4, P5, P8, P9 (see "Backlog").
 
@@ -294,6 +295,26 @@ One test shows that a site without a config refuses to run anything.
   - `test_flare_prod`;
   - `test_docker_executor`.
 
+## v6 → v6 bridge (2026-12-08)
+
+For testing, a bridge node can run its sub-central's rounds on a lower **vantage6**
+network instead of Flare. Phases, decisions and status notes are in
+`plan_v6_bridge.md`. In short:
+- the entrypoint picks the bridge from the node's settings
+  (`onion.bridge.bridge_from_env`; `ONION_FLARE_*` or `ONION_V6_*`, not both);
+- mixed sub-networks: the choice is per node, so one top-level collaboration can have
+  a v6 bridge org and a Flare bridge org side by side (`test_mnist_v6_central_mixed`;
+  `--fast` in CI). A Flower sub-network later is one more bridge kind
+  (`onion/bridge/flower.py` with `configured` and `rounds()` yielding a
+  `LowerNetwork`, plus an entry in `bridge_from_env`); nothing else needs to change;
+- `onion/bridge/v6.py` (`V6Bridge`, `V6Network`): each round is one task on the
+  lower server, as a user of it;
+- the image includes `vantage6-client`;
+- tests:
+  - `test_v6_bridge` and `test_mnist_v6_central_v6` run in CI, against a fake lower
+    server (`FakeUserClient`);
+  - `test_v6_prod` is the manual test on two real servers. Not run yet.
+
 ## Backlog
 
 Each item is described in `archive/concern_review_response.md`.
@@ -312,6 +333,7 @@ Each item is described in `archive/concern_review_response.md`.
 - **Algorithm developer:**
   - the Dockerfile (install Onion and its nvflare venv, and the `CMD`);
   - `@onion.sub_central(central)` on `local`.
-- **v6 bridge node admin:** `ONION_FLARE_*` settings and a Flare startup kit.
+- **v6 bridge node admin:** `ONION_FLARE_*` settings and a Flare startup kit, or
+  (v6 → v6) `ONION_V6_*` settings with a user on the lower vantage6 server.
 - **Flare site admin:** a site config with `runner`, an allowlist (in v6 format
   after phase 3) and data.

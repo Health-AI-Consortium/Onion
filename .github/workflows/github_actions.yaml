@@ -68,6 +68,7 @@ jobs:
           uv run python -m test.test_mnist_flat
           uv run python -m test.test_mnist_v6_central_flare --fast
           uv run python -m test.test_mnist_v6_central_v6
+          uv run python -m test.test_mnist_v6_central_mixed --fast
 
   build-and-push:
     name: Build and Push Docker Image

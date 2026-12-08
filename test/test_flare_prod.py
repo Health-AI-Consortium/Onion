@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 from onion.v6.mock import node_bridge, run_as_node
-from test.test_mnist_v6_central_flare import MAX_SAMPLES, PARTITIONS, run_central
+from test.mnist_chain import BRIDGE_ORG, MAX_SAMPLES, PARTITIONS, run_central
 
 ROOT = Path(__file__).resolve().parents[1]
 NVFLARE_ENV = Path(os.environ.get("ONION_NVFLARE_ENV", ROOT / ".venv-nvf"))
@@ -139,7 +139,7 @@ def test_central(poc: Poc):
     os.environ["DATA_PATH"] = str(PARTITIONS / "partition_2")
     t0 = time.monotonic()
     try:
-        result = run_central(node_bridge(bridge_env(poc)), num_rounds=3)
+        result = run_central({BRIDGE_ORG: node_bridge(bridge_env(poc))}, num_rounds=3)
     finally:
         os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
     assert result["sample_size"] == 3 * MAX_SAMPLES, result["sample_size"]
