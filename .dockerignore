@@ -5,3 +5,8 @@ __pycache__
 test/test_data/MNIST
 .github
 .venv-nvf
+# secrets and local leftovers: never bake into the image (COPY . /app)
+credentials.py
+.env
+test/API_keys*.txt
+model.pt

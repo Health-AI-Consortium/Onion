@@ -118,13 +118,11 @@ class BridgeClient(AlgorithmClient):
     class Task(AlgorithmClient.Task):
         def create(self, input_: dict, organizations: list[int] = None, name: str = "subtask",
                    description: str = None) -> dict:
-            from onion.v6.entrypoint import make_envelope
-
             client = self.parent
             if not input_.get("method"):
                 raise ValueError("task input without a method")
             sites = client.sites_of(organizations)
-            envelope = make_envelope(input_, client.package, client.image, sites=sites)
+            envelope = Envelope.from_v6_input(input_, image=client.image, package=client.package, sites=sites)
             task_id = len(client.tasks) + 1
             client.results[task_id] = list(client.network.run(envelope)["results"])
             task = {"id": task_id, "name": name, "description": description or "", "status": "completed",
@@ -154,9 +152,14 @@ class BridgeClient(AlgorithmClient):
             raise ValueError(f"organization {id_} is not a site below this bridge")
 
 
-def sub_central_of(package: str, method: str) -> dict | None:
-    """The :func:`onion.sub_central` settings of ``package.method``, if any."""
-    return sub_central_settings(getattr(importlib.import_module(package), method, None))
+def sub_central_of(package: str, method: str) -> dict:
+    """The :func:`onion.sub_central` settings of ``package.method`` (``ValueError`` if none)."""
+    settings = sub_central_settings(getattr(importlib.import_module(package), method, None))
+    if settings is None:
+        raise ValueError(f"{package}.{method} has no @onion.sub_central; a bridge node only runs "
+                         "sub-centrals (mark the function the top layer sends to this org, e.g. "
+                         "local, with @onion.sub_central(central))")
+    return settings
 
 
 def run_sub_central(package: str, input_data: dict, network: LowerNetwork, image: str | None = None,
@@ -165,12 +168,16 @@ def run_sub_central(package: str, input_data: dict, network: LowerNetwork, image
 
     It gets the task's args and kwargs (kwargs merged with the decorator's overrides);
     its return value is the bridge's result. The client is made from the container's
-    env (:meth:`BridgeClient.from_env`) unless one is given.
+    env (:meth:`BridgeClient.from_env`) unless one is given; without ``image``, the
+    rounds run the image of the container's token.
     """
-    settings = sub_central_of(package, input_data["method"])
-    if settings is None:
-        raise ValueError(f"{package}.{input_data['method']} has no onion.sub_central")
+    from vantage6.algorithm.tools.util import info
+
+    method = input_data["method"]
+    settings = sub_central_of(package, method)
     central = settings["central"]
+    info(f"onion bridge: running {package}.{method}'s sub-central "
+         f"{central.__module__}.{central.__qualname__} here, its rounds on the network below")
     args = list(input_data.get("args") or [])
     kwargs = merge(input_data.get("kwargs") or {}, settings["overrides"])
     client = client or BridgeClient.from_env(package, network, image)

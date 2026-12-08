@@ -7,8 +7,27 @@ envelope describes.
 from __future__ import annotations
 
 import os
+from typing import Callable
 
 from onion.protocol import Envelope
+
+
+class V6Bridge:
+    """Runs envelopes on a lower vantage6 network from a bridge node.
+
+    A node is a v6 bridge node if ``ONION_V6_SERVER_URL`` is set (:attr:`configured`).
+    Running rounds (:meth:`rounds`) is not implemented yet.
+    """
+
+    def __init__(self, getenv: Callable[[str], str | None] = os.environ.get):
+        self.server_url = getenv("ONION_V6_SERVER_URL")
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.server_url)
+
+    def rounds(self):
+        raise NotImplementedError("the vantage6 bridge (ONION_V6_*) can't run rounds yet")
 
 
 def connect_from_env(encryption: bool = False):

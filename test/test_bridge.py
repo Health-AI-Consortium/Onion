@@ -17,7 +17,9 @@ import tempfile
 from pathlib import Path
 
 import onion
+from onion.bridge import bridge_from_env
 from onion.bridge.flare import FlareBridge, ServedJobScript
+from onion.bridge.v6 import V6Bridge
 from onion.protocol import Envelope
 from onion.sub_central import merge
 from onion.v6.mock import InProcessNetwork, run_as_node
@@ -153,6 +155,11 @@ def test_entrypoint():
         bad_env = {k: v for k, v in bridge_env.items() if k != "ONION_FLARE_N_CLIENTS"}
         run = run_as_node("examples.echo", {"method": "walk"}, bad_env)
         assert run.returncode != 0 and "ONION_FLARE_N_CLIENTS" in run.log, run.log
+
+        # configured as both a Flare and a vantage6 bridge: fails, before any job starts
+        run = run_as_node("examples.echo", {"method": "walk"}, {**bridge_env, "ONION_V6_SERVER_URL": "https://v6"})
+        assert run.returncode != 0 and "both a Flare bridge" in run.log, run.log
+        assert jobs() == []
     print("entrypoint (regular and bridge node): ok", flush=True)
 
 
@@ -172,6 +179,19 @@ def test_bridge_settings():
     expect(ValueError, lambda: settings(ONION_FLARE_ENV="sim"))
     expect(ValueError, lambda: settings(ONION_FLARE_ENV="poc", ONION_FLARE_N_CLIENTS="2"))
     print("bridge settings: ok", flush=True)
+
+
+def test_bridge_selection():
+    def bridge(**env):
+        return bridge_from_env(env.get)
+
+    assert bridge() is None  # regular node
+    assert isinstance(bridge(ONION_FLARE_ENV="sim", ONION_FLARE_N_CLIENTS="2"), FlareBridge)
+    assert isinstance(bridge(ONION_V6_SERVER_URL="https://v6"), V6Bridge)
+    e = expect(ValueError, lambda: bridge(ONION_FLARE_STARTUP_KIT="/kit", ONION_V6_SERVER_URL="https://v6"))
+    assert "both a Flare bridge" in str(e), e
+    expect(ValueError, lambda: bridge(ONION_FLARE_ENV="sim"))  # misconfigured Flare bridge
+    print("bridge selection: ok", flush=True)
 
 
 def test_sub_central():
@@ -249,5 +269,6 @@ def test_served_job_script():
 if __name__ == "__main__":
     test_entrypoint()
     test_bridge_settings()
+    test_bridge_selection()
     test_sub_central()
     test_served_job_script()
