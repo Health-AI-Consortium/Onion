@@ -64,8 +64,10 @@ jobs:
           uv run python -m test.test_allowlist
           uv run python -m test.test_executor
           uv run python -m test.test_bridge
+          uv run python -m test.test_v6_bridge
           uv run python -m test.test_mnist_flat
           uv run python -m test.test_mnist_v6_central_flare --fast
+          uv run python -m test.test_mnist_v6_central_v6
 
   build-and-push:
     name: Build and Push Docker Image

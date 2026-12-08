@@ -128,6 +128,30 @@ Notes:
 Check: unit tests with a fake client (next phase); `docker run ... python -c "import
 vantage6.client"` works in the built image.
 
+### Status after phase 2 (2026-12-08)
+
+- `onion/bridge/v6.py` rewritten: `V6Bridge` (settings as in the table above) and
+  `V6Network`. `connect_from_env` and `run_on_v6` are gone.
+- Findings from the vantage6 4.15 client source:
+  - `task.create` asserts a cryptor, so `setup_encryption(None)` is needed even
+    without encryption.
+  - List endpoints are paginated `{"data": [...]}`, so `V6Network` pages through them
+    itself.
+  - Results come back decrypted but still as JSON text, so `V6Network` parses them.
+  - `UserClient.wait_for_results` has no timeout and no failure check, so
+    `V6Network` polls `task/<id>/status` itself, then reads the runs (`run?task_id=`:
+    status, log, organization, result).
+- Unverified against a real server: that `run` items carry `result`, `log` and
+  `organization.id`. The phase 3 fake should follow the same shape, and the real
+  deployment test settles it.
+- Dockerfile: `pip install --no-deps vantage6-client==<the base image's
+  vantage6-common version>` (4.15.4 now). The base image has all its dependencies.
+  Checked in a build of that layer on `algorithm-base:4.15`.
+- `test_bridge` uses complete `ONION_V6_*` settings: a v6 bridge node with missing
+  settings now fails with a `ValueError`. Checked `V6Network` with a throwaway fake
+  client: site mapping, subsets, result order, failed run, missing image, settings
+  errors. The real tests come in phase 3.
+
 ## Phase 3: tests
 
 1. **Unit** (`test/test_v6_bridge.py`, CI):
@@ -157,6 +181,38 @@ vantage6.client"` works in the built image.
    on A, `participating_orgs` [A, B]). Check that:
    - the lower tasks show up on the lower server;
    - the final result has both top orgs' metrics.
+
+### Status after phase 3 (2026-12-08)
+
+- **Change to phase 2:** the vantage6 mock client's run records link to their result
+  instead of including it, and results name their run. `V6Network` now reads the
+  `result` list and joins it to the runs by run id. It no longer expects `result` on
+  a run.
+- `FakeUserClient` (`onion/v6/mock.py`): a fake lower server with the real 4.x client's
+  response shapes:
+  - paginated lists;
+  - runs with `status`, `log` and `organization`, linking to their result;
+  - results naming their run.
+
+  It runs each task in-process per organization, with per-organization env such as
+  `DATA_PATH` or `ECHO_N`, and can refuse a task or get stuck.
+- `test/test_v6_bridge.py` (CI) covers:
+  - settings, and `rounds()` logging in once;
+  - the site ↔ organization mapping, with ids out of name order;
+  - subsets and result order;
+  - an unknown site, a missing image, a crashing run with its log, a refused task;
+  - a timeout, which kills the task;
+  - the organization filter and a wrong collaboration;
+  - pagination;
+  - the sub-central over a `V6Network`, including the pseudo-org ids.
+- `test/test_mnist_v6_central_v6.py` (CI, ~6 s): the MNIST chain with a fake lower
+  v6 server, with the same checks as the Flare chain test. Its shared helpers are now
+  in `test/mnist_chain.py`, used by both chain tests.
+- `test/test_v6_prod.py` (manual): two real servers, `examples.echo` `walk` on the
+  top server's bridge org. It checks the bridge's result and the `onion_walk` tasks
+  on the lower server. Not run yet: there are no servers here.
+- Passing: all CI tests and lint, plus the full `test_mnist_v6_central_flare`
+  (Flare simulator, 1.5 min) after the helper move.
 
 ## Phase 4: cleanup and docs
 

@@ -26,6 +26,8 @@ from onion.v6.mock import InProcessNetwork, run_as_node
 from onion.v6.sub_central import BridgeClient, run_sub_central
 
 SITES = ["site-1", "site-2"]
+V6_ENV = {"ONION_V6_SERVER_URL": "https://v6", "ONION_V6_USERNAME": "bridge", "ONION_V6_PASSWORD": "pw",
+          "ONION_V6_COLLABORATION": "2"}
 IMAGE = "registry.example.org/onion/echo:1"
 
 # the job script's side of the bridge protocol (onion.flare.serve), with pretend sites;
@@ -157,7 +159,7 @@ def test_entrypoint():
         assert run.returncode != 0 and "ONION_FLARE_N_CLIENTS" in run.log, run.log
 
         # configured as both a Flare and a vantage6 bridge: fails, before any job starts
-        run = run_as_node("examples.echo", {"method": "walk"}, {**bridge_env, "ONION_V6_SERVER_URL": "https://v6"})
+        run = run_as_node("examples.echo", {"method": "walk"}, {**bridge_env, **V6_ENV})
         assert run.returncode != 0 and "both a Flare bridge" in run.log, run.log
         assert jobs() == []
     print("entrypoint (regular and bridge node): ok", flush=True)
@@ -187,8 +189,8 @@ def test_bridge_selection():
 
     assert bridge() is None  # regular node
     assert isinstance(bridge(ONION_FLARE_ENV="sim", ONION_FLARE_N_CLIENTS="2"), FlareBridge)
-    assert isinstance(bridge(ONION_V6_SERVER_URL="https://v6"), V6Bridge)
-    e = expect(ValueError, lambda: bridge(ONION_FLARE_STARTUP_KIT="/kit", ONION_V6_SERVER_URL="https://v6"))
+    assert isinstance(bridge(**V6_ENV), V6Bridge)
+    e = expect(ValueError, lambda: bridge(ONION_FLARE_STARTUP_KIT="/kit", **V6_ENV))
     assert "both a Flare bridge" in str(e), e
     expect(ValueError, lambda: bridge(ONION_FLARE_ENV="sim"))  # misconfigured Flare bridge
     print("bridge selection: ok", flush=True)

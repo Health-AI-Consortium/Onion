@@ -33,41 +33,12 @@ import tempfile
 from pathlib import Path
 
 from onion.protocol import Envelope
-from onion.v6.mock import InProcessNetwork, MockClient, mock_datasets, node_bridge, run_as_node
+from onion.v6.mock import InProcessNetwork, node_bridge, run_as_node
 from onion.v6.sub_central import run_sub_central
+from test.mnist_chain import PARTITIONS, ROOT, check_sub_central_result, run_central
 
-ROOT = Path(__file__).resolve().parents[1]
-PARTITIONS = ROOT / "test" / "test_data" / "MNIST" / "partitions"
 NVFLARE_PYTHON = Path(os.environ.get("ONION_NVFLARE_ENV", ROOT / ".venv-nvf")) / "bin" / "python"
 N_FLARE_SITES = 2
-REGULAR_ORG, BRIDGE_ORG = 0, 1
-MAX_SAMPLES = 1000
-
-
-def run_central(bridge, num_rounds: int, package: str = "examples.mnist_sub_central") -> dict:
-    config = {
-        "num_rounds": num_rounds,
-        "participating_orgs": [REGULAR_ORG, BRIDGE_ORG],
-        "seed": 7,
-        "max_samples": MAX_SAMPLES,  # keep it quick
-    }
-    client = MockClient(mock_datasets(2), package, bridges={BRIDGE_ORG: bridge})
-    task = client.task.create(input_={"method": "central", "kwargs": {"config": config}},
-                              organizations=[REGULAR_ORG])
-    (result,) = client.wait_for_results(task.get("id"))
-    assert set(result) == {"model_weights", "sample_size", "metrics"}, result.keys()
-    assert len(result["metrics"]) == num_rounds, result["metrics"].keys()
-    return result
-
-
-def check_sub_central_result(result: dict) -> None:
-    """Top-level result with the Flare network as one org that ran its own 2-round central."""
-    assert result["sample_size"] == (1 + N_FLARE_SITES) * MAX_SAMPLES, result["sample_size"]
-    final = result["metrics"]["round 1"]
-    assert len(final) == 2, final  # org 0 + the Flare network as one org
-    bridge_metrics = final["client 1"]  # the sub-central's own metrics: its rounds, per Flare site
-    assert set(bridge_metrics) == {"round 0", "round 1"}, bridge_metrics
-    assert len(bridge_metrics["round 1"]) == N_FLARE_SITES, bridge_metrics
 
 
 def test_fake_sub_central_bridge():
@@ -82,7 +53,7 @@ def test_fake_sub_central_bridge():
     result = run_central(bridge, num_rounds=2)
     assert len(calls) == 2 and len(network.envelopes) == 4, (len(calls), len(network.envelopes))  # 2 per call
     assert all(e.sites == network.sites() for e in network.envelopes), network.envelopes  # all sites below
-    check_sub_central_result(result)
+    check_sub_central_result(result, N_FLARE_SITES)
     print("fake sub-central bridge: ok", flush=True)
 
 
@@ -127,7 +98,7 @@ def test_flare_bridge_sub_central(node_env: dict):
     finally:
         os.environ.pop("DATA_PATH") if old is None else os.environ.__setitem__("DATA_PATH", old)
     assert len(calls) == 2, len(calls)
-    check_sub_central_result(result)
+    check_sub_central_result(result, N_FLARE_SITES)
     print(f"v6 central -> bridge node (sub-central) -> flare: final round metrics "
           f"{result['metrics']['round 1']['client 0']}, Flare network: "
           f"{result['metrics']['round 1']['client 1']['round 1']}", flush=True)

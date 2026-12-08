@@ -25,6 +25,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 
 ENV PKG_NAME=${PKG_NAME}
 
+# vantage6's UserClient, used when this image runs on a vantage6 bridge node (it logs in
+# to the lower server). The base image has all its dependencies but not the client
+# itself; install the version that matches the base image's vantage6-common.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-deps "vantage6-client==$(python -c 'from importlib.metadata import version; print(version("vantage6-common"))')" && \
+    python -c "import vantage6.client"
+
 # Second environment with nvflare, used when this image runs on a Flare bridge node
 # (vantage6 and nvflare can't share one). Unused on regular nodes; ~200 MB. Exactly the
 # locked `nvflare` group of uv.lock, plus onion itself (no deps: the Flare side needs
