@@ -47,7 +47,7 @@ repos:
         files: '^(onion/|examples/|test/|pyproject\.toml|uv\.lock)'
         stages: [commit, push]
 
-  # The build-and-push job's build step can be mirrored locally once the
-  # Dockerfile has content:
-  #   docker build -t onion-ci-smoke .
+  # The build-and-push job's build steps can be mirrored locally:
+  #   docker build -t onion-ci-smoke-base .
+  #   docker build -f Dockerfile.example --build-arg ONION_BASE=onion-ci-smoke-base -t onion-ci-smoke .
   # (the push itself needs GITHUB_TOKEN and only runs on tag pushes)

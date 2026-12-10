@@ -5,19 +5,26 @@
 - :mod:`~onion.bridge.v6`: v6 → v6. ``V6Bridge`` runs each round as a task on a lower
   vantage6 server.
 
-Each bridge reads its settings from env vars, has ``configured`` (is this node that kind
-of bridge node) and ``rounds()``: a context manager that yields the network below
-(:class:`onion.v6.sub_central.LowerNetwork`) for one bridge call.
+Each bridge is a :class:`~onion.bridge.base.Bridge`, the network below as
+:class:`onion.v6.sub_central.BridgeClient` uses it: ``run(envelope)`` (one round),
+``sites()`` and ``close()``, for one bridge call. Each also reads its settings from env
+vars and has ``configured`` (is this node that kind of bridge node). A new kind of
+bridge subclasses ``Bridge`` and gets an entry in :func:`bridge_from_env`.
 """
 from __future__ import annotations
 
 import os
 from typing import Callable
 
+from onion.bridge.base import Bridge
 
-def bridge_from_env(getenv: Callable[[str], str | None] = os.environ.get):
+__all__ = ["Bridge", "bridge_from_env"]
+
+
+def bridge_from_env(getenv: Callable[[str], str | None] = os.environ.get) -> Bridge | None:
     """The bridge this node is configured as (``FlareBridge`` or ``V6Bridge``), or None
-    on a regular node. ``ValueError`` if both are configured, or one is misconfigured."""
+    on a regular node. ``ValueError`` if both are configured, or one is misconfigured.
+    Nothing starts until the bridge's first round."""
     from onion.bridge.flare import FlareBridge
     from onion.bridge.v6 import V6Bridge
 

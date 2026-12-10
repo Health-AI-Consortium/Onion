@@ -12,21 +12,22 @@ round) or ``{"sites": true}``. Replies are JSON lines on ``--reply_fd``: ``{"ok"
 ``{"error": "..."}`` (that request failed; the job keeps serving). At EOF on stdin the
 job is stopped and the script exits (see :mod:`onion.flare.serve`).
 
-:class:`FlareBridge` is what a bridge node uses (:mod:`onion.v6.entrypoint`). It runs
-the job script with the nvflare venv that is part of the algorithm image (built from
-the ``nvflare`` dependency group, see the ``Dockerfile``) and is configured through
-``ONION_FLARE_*`` env vars.
+:class:`FlareBridge` is what a bridge node uses (:mod:`onion.v6.entrypoint`), a
+:class:`~onion.bridge.base.Bridge`. At its first round it starts the job script with the
+nvflare venv that is part of the algorithm image (built from the ``nvflare`` dependency
+group, see the ``Dockerfile``); :class:`ServedJobScript` talks to that script. It is
+configured through ``ONION_FLARE_*`` env vars.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable
 
+from onion.bridge.base import Bridge
 from onion.protocol import Envelope
 
 # path, not import: this module runs in the vantage6 env, the job script in the nvflare env
@@ -35,8 +36,10 @@ JOB_SCRIPT = Path(__file__).resolve().parents[1] / "flare" / "job.py"
 DEFAULT_IMAGE_NVFLARE_PYTHON = "/opt/onion-nvf/bin/python"
 
 
-class FlareBridge:
-    """Runs envelopes on a Flare network from a bridge node. Settings (env vars):
+class FlareBridge(Bridge):
+    """The Flare network below a bridge node. One Flare job per bridge call: it starts
+    at the first round (or :meth:`sites`) and is stopped at :meth:`close`. Settings
+    (env vars):
 
     - ``ONION_FLARE_STARTUP_KIT``: Flare admin startup kit; submits to that deployment
       (``--env prod``). Optional ``ONION_FLARE_USERNAME``.
@@ -87,21 +90,24 @@ class FlareBridge:
             args += ["--username", self.username]
         return args
 
-    @contextlib.contextmanager
-    def rounds(self) -> Iterator["ServedJobScript"]:
-        """One Flare job for this bridge call: yields it (``run(envelope)``: one round,
-        ``sites()``: the job's sites); the job is stopped when the block ends."""
+    def _open(self) -> "ServedJobScript":
         if not self.configured:
             raise RuntimeError("not a Flare bridge node (set ONION_FLARE_STARTUP_KIT or ONION_FLARE_ENV)")
-        with ServedJobScript([self.python, str(JOB_SCRIPT)], self.n_clients, self.job_args()) as served:
-            yield served
+        return ServedJobScript([self.python, str(JOB_SCRIPT)], self.n_clients, self.job_args())
+
+    def _run(self, served: "ServedJobScript", envelope: Envelope) -> dict:
+        return served.run(envelope)
+
+    def _sites(self, served: "ServedJobScript") -> list[str]:
+        return served.sites()
+
+    def _close(self, served: "ServedJobScript") -> None:
+        served.close()
 
 
 class ServedJobScript:
-    """A running job script (see the module docs): one Flare job, one envelope per :meth:`run`.
-
-    A lower network for :class:`onion.v6.sub_central.BridgeClient`.
-    """
+    """A running job script (see the module docs): one Flare job, one envelope per
+    :meth:`run`. The session of a :class:`FlareBridge`."""
 
     def __init__(self, command: list[str], n_clients: int, extra_args: list[str] | None = None,
                  env: dict | None = None, cwd: str | Path | None = None):

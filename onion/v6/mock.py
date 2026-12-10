@@ -17,6 +17,7 @@ from typing import Any, Callable
 import pandas as pd
 from vantage6.algorithm.tools.mock_client import MockAlgorithmClient
 
+from onion.bridge.base import Bridge as BridgeBase
 from onion.flare.executor import encode_env_value
 from onion.protocol import Envelope
 
@@ -66,23 +67,25 @@ def node_bridge(node_env: dict[str, str]) -> Bridge:
     return bridge
 
 
-class InProcessNetwork:
-    """A pretend lower network (:class:`onion.v6.sub_central.LowerNetwork`): runs each
-    round's function in this process, once per site, and records the envelopes."""
+class InProcessBridge(BridgeBase):
+    """A pretend bridge (:class:`onion.bridge.Bridge`): runs each round's function in
+    this process, once per site, and records the envelopes. Its session is itself, so
+    it can't be used after :meth:`close`, like a real bridge."""
 
     def __init__(self, sites: list[str]):
-        self._sites = sorted(sites)
+        self.site_names = sorted(sites)
         self.envelopes: list[Envelope] = []
 
-    def sites(self) -> list[str]:
-        return list(self._sites)
+    def _open(self) -> "InProcessBridge":
+        return self
 
-    def run(self, envelope: Envelope) -> dict:
-        import importlib
+    def _sites(self, session) -> list[str]:
+        return list(self.site_names)
 
+    def _run(self, session, envelope: Envelope) -> dict:
         self.envelopes.append(envelope)
         fn = getattr(importlib.import_module(envelope.package), envelope.method)
-        sites = envelope.sites or self._sites
+        sites = envelope.sites or self.site_names
         return {"results": [fn(*envelope.args, **envelope.kwargs) for _ in sites], "sites": list(sites)}
 
 

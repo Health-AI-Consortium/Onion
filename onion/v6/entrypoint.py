@@ -1,8 +1,10 @@
 """Onion entrypoint for vantage6 algorithm images; replaces ``wrap_algorithm()``.
 
-The only change to a user's Dockerfile (``pip install onion`` aside)::
+The Onion base image (the repo's ``Dockerfile``) has it as its ``CMD``::
 
-    CMD python -m onion.v6.entrypoint
+    CMD ["python", "-m", "onion.v6.entrypoint"]
+
+so an algorithm image built ``FROM`` it (``Dockerfile.example``) only sets ``PKG_NAME``.
 
 What it does depends on the node:
 
@@ -10,7 +12,8 @@ What it does depends on the node:
 - **Bridge node** (``ONION_FLARE_*`` or ``ONION_V6_*`` bridge settings, e.g. through
   the node's algorithm env config; see :func:`onion.bridge.bridge_from_env`): runs the
   method's sub-central (:func:`onion.sub_central`) here, in the bridge container. Each
-  of its rounds runs on the sites of the network below: a Flare network
+  of its rounds (``BridgeClient.task.create``) runs on the sites of the network below,
+  through this node's bridge (:class:`onion.bridge.Bridge`): a Flare network
   (:class:`onion.bridge.flare.FlareBridge`, with the image's second, nvflare venv; one
   Flare job per bridge call) or a vantage6 network
   (:class:`onion.bridge.v6.V6Bridge`). Its return value is this run's result. A method
@@ -64,9 +67,9 @@ def run_bridge(package: str, input_data: dict) -> None:
     from onion.v6.sub_central import run_sub_central
 
     try:
-        with bridge_from_env().rounds() as network:
+        with bridge_from_env() as bridge:  # one session (e.g. Flare job) for all rounds; closed here
             # image None: the image claim of the container's token (BridgeClient)
-            result = run_sub_central(package, input_data, network, os.environ.get(IMAGE))
+            result = run_sub_central(package, input_data, bridge, os.environ.get(IMAGE))
     except Exception as e:
         error(f"onion bridge: {type(e).__name__}: {e}")
         traceback.print_exc()

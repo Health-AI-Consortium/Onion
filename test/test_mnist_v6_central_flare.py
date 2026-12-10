@@ -33,7 +33,7 @@ import tempfile
 from pathlib import Path
 
 from onion.protocol import Envelope
-from onion.v6.mock import InProcessNetwork, node_bridge, run_as_node
+from onion.v6.mock import InProcessBridge, node_bridge, run_as_node
 from onion.v6.sub_central import run_sub_central
 from test.mnist_chain import BRIDGE_ORG, PARTITIONS, ROOT, check_sub_central_result, run_central
 
@@ -43,7 +43,7 @@ N_FLARE_SITES = 2
 
 def test_fake_sub_central_bridge():
     """Bridge that runs the sub-central in-process, its rounds on pretend sites."""
-    network = InProcessNetwork([f"site-{i + 1}" for i in range(N_FLARE_SITES)])
+    network = InProcessBridge([f"site-{i + 1}" for i in range(N_FLARE_SITES)])
     calls = []
 
     def bridge(envelope: Envelope):

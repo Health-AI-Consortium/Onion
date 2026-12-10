@@ -26,10 +26,12 @@ from __future__ import annotations
 
 import re
 
-# as DockerManager._is_regex_pattern in vantage6-node 4.15.3
-REGEX_CHARS = ("*", "\\", "?", "$", "^", "[", "]", "(", ")", "{", "}", "|", "+", r"\.")
+from docker.auth import INDEX_NAME, resolve_repository_name
+from docker.errors import InvalidRepository
+from docker.utils import parse_repository_tag
 
-DEFAULT_REGISTRY = "docker.io"
+# as DockerManager._is_regex_pattern in vantage6-node 4.15.3 (its r"\." is covered by "\\")
+REGEX_CHARS = ("*", "\\", "?", "$", "^", "[", "]", "(", ")", "{", "}", "|", "+")
 
 
 def is_regex_pattern(pattern: str) -> bool:
@@ -51,48 +53,22 @@ def validate(patterns: list[str], what: str = "allowlist") -> list[str]:
     return patterns
 
 
-# --- image names, as docker-py parses them (docker.utils / docker.auth, 7.1.0) ------
-
-def _parse_repository_tag(name: str) -> tuple[str, str | None]:
-    parts = name.rsplit("@", 1)
-    if len(parts) == 2:
-        return parts[0], parts[1]
-    parts = name.rsplit(":", 1)
-    if len(parts) == 2 and "/" not in parts[1]:
-        return parts[0], parts[1]
-    return name, None
-
-
-def _resolve_repository_name(name: str) -> tuple[str, str]:
-    if "://" in name:
-        raise ValueError(f"repository name cannot contain a scheme ({name})")
-    parts = name.split("/", 1)
-    if len(parts) == 1 or ("." not in parts[0] and ":" not in parts[0] and parts[0] != "localhost"):
-        registry, repository = DEFAULT_REGISTRY, name
-    else:
-        registry, repository = parts
-    if registry[0] == "-" or registry[-1] == "-":
-        raise ValueError(f"invalid index name ({registry}): cannot begin or end with a hyphen")
-    if registry == f"index.{DEFAULT_REGISTRY}":
-        registry = DEFAULT_REGISTRY
-    return registry, repository
-
-
 def image_name_wo_tag(image: str) -> str:
-    """The image without its tag and digest, as vantage6's ``get_image_name_wo_tag``:
+    """The image without its tag and digest, as vantage6's ``get_image_name_wo_tag``
+    (vantage6-common 4.15.3, also with docker-py's parsing):
     ``ghcr.io/org/img:1.0`` → ``ghcr.io/org/img``; ``img:1.0`` → ``img`` (Docker Hub)."""
-    repository, tag = _parse_repository_tag(image)
+    repository, tag = parse_repository_tag(image)
     if tag and tag.startswith("sha256:"):
-        repository, _ = _parse_repository_tag(repository)  # e.g. img:1.0@sha256:...
-    registry, repository = _resolve_repository_name(repository)
-    return repository if registry == DEFAULT_REGISTRY else f"{registry}/{repository}"
+        repository, _ = parse_repository_tag(repository)  # e.g. img:1.0@sha256:...
+    registry, repository = resolve_repository_name(repository)
+    return repository if registry == INDEX_NAME else f"{registry}/{repository}"
 
 
 def image_allowed(image: str, patterns: list[str]) -> bool:
     """Whether ``image`` is allowed by ``patterns`` (see the module docs)."""
     try:
         image_wo_tag = image_name_wo_tag(image)
-    except ValueError:
+    except InvalidRepository:
         image_wo_tag = None
     for pattern in patterns:
         if is_regex_pattern(pattern):

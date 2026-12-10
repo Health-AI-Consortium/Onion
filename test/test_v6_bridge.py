@@ -51,15 +51,24 @@ def test_settings():
         e = expect(ValueError, lambda: bridge(**bad))
         assert next(iter(bad)) in str(e), e
 
-    # rounds(): logs in once, then the network below
+    # one bridge call: logs in at the first round, once, then can't be used again
     clients = []
     b = bridge(ONION_V6_ORGANIZATIONS="3,7", ONION_V6_TIMEOUT="5")
     b.connect = lambda: clients.append(lower()) or clients[-1]
-    with b.rounds() as network:
-        assert network.sites() == ["alpha", "zeta"] and network.timeout == 5.0
-        network.run(walk())
-        network.run(walk())
+    with b:
+        assert clients == []  # nothing yet
+        assert b.sites() == ["alpha", "zeta"] and b.session().timeout == 5.0
+        b.run(walk())
+        b.run(walk())
     assert len(clients) == 1 and len(clients[0].tasks) == 2
+    e = expect(RuntimeError, lambda: b.run(walk()))
+    assert "already ended" in str(e), e
+
+    # around an already logged-in client: no settings, no login
+    client = lower()
+    b = V6Bridge.from_client(client, COLLABORATION, organizations=[9])
+    assert b.sites() == ["mid"] and b.run(walk())["sites"] == ["mid"] and len(client.tasks) == 1
+    expect(RuntimeError, lambda: V6Bridge({}.get).sites())  # not configured
     print("v6 bridge settings: ok", flush=True)
 
 
@@ -128,7 +137,7 @@ def test_sub_central():
     """The sub-central's client sees the lower organizations as sites 1..n, by name."""
     client = lower()
     result = run_sub_central("examples.echo", {"method": "walk", "kwargs": {"value": 0}},
-                             V6Network(client, COLLABORATION), image=IMAGE)
+                             V6Bridge.from_client(client, COLLABORATION), image=IMAGE)
     assert abs(result.pop("value") - 2 * 14 / 6) < 1e-9, result  # weighted by ECHO_N
     assert result == {"n": 6, "rounds": 2, "sites": 3}, result
     assert len(client.tasks) == 2 and all(t["image"] == IMAGE for t in client.tasks)
@@ -136,7 +145,7 @@ def test_sub_central():
     # organization 2 below the bridge is "mid" (1=alpha, 2=mid, 3=zeta): lower org 9
     client = lower()
     result = run_sub_central("examples.echo", {"method": "walk", "kwargs": {"value": 0, "org_ids": [2]}},
-                             V6Network(client, COLLABORATION), image=IMAGE)
+                             V6Bridge.from_client(client, COLLABORATION), image=IMAGE)
     assert result == {"value": 6, "n": 3, "rounds": 2, "sites": 1}, result
     assert [t["organizations"] for t in client.tasks] == [[9], [9]]
     print("sub-central over the v6 network: ok", flush=True)

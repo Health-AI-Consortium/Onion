@@ -2483,6 +2483,7 @@ dev = [
     { name = "flake8", version = "7.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' or (extra == 'group-5-onion-nvflare' and extra == 'group-5-onion-vantage6')" },
 ]
 nvflare = [
+    { name = "docker" },
     { name = "nvflare" },
 ]
 vantage6 = [
@@ -2502,7 +2503,10 @@ provides-extras = ["examples"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "flake8", specifier = ">=7.4.0" }]
-nvflare = [{ name = "nvflare", specifier = "==2.9.1" }]
+nvflare = [
+    { name = "docker", specifier = "==7.1.0" },
+    { name = "nvflare", specifier = "==2.9.1" },
+]
 vantage6 = [
     { name = "vantage6", specifier = "==4.15.3" },
     { name = "vantage6-algorithm-store", specifier = "==4.15.3" },

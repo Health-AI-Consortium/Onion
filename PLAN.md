@@ -235,9 +235,10 @@ Check: `test_executor` and `test_docker_executor` use the new patterns.
   - An entry with any of `* \ ? $ ^ [ ] ( ) { } | +` is a regex, applied with
     `re.match` (anchored at the start only, as in vantage6).
   - Any other entry is an image name. It allows that exact image, or if it has no
-    tag, any tag or digest of it. The image-name parsing copies docker-py's (no
-    vantage6 or docker-py import, since the executor runs in the nvflare env). A CI
-    test checks it against vantage6's `get_image_name_wo_tag`.
+    tag, any tag or digest of it. Image names are parsed with docker-py 7.1.0, as
+    vantage6 does (declared in the `nvflare` group; vantage6 itself can't be imported
+    there, and `DockerManager` needs a whole node). A CI test checks it against
+    vantage6's `get_image_name_wo_tag`.
 - **Differences from a vantage6 node, all fail-closed:**
   - No registry digest comparison. A vantage6 node allows `img@sha256:X` for an entry
     `img:1.0` if their registry digests are equal; Onion doesn't.
@@ -305,8 +306,9 @@ network instead of Flare. Phases, decisions and status notes are in
 - mixed sub-networks: the choice is per node, so one top-level collaboration can have
   a v6 bridge org and a Flare bridge org side by side (`test_mnist_v6_central_mixed`;
   `--fast` in CI). A Flower sub-network later is one more bridge kind
-  (`onion/bridge/flower.py` with `configured` and `rounds()` yielding a
-  `LowerNetwork`, plus an entry in `bridge_from_env`); nothing else needs to change;
+  (`onion/bridge/flower.py`: a subclass of `onion.bridge.Bridge` with `configured`,
+  plus an entry in `bridge_from_env`; see `plan_bridge_interface.md`); nothing else
+  needs to change;
 - `onion/bridge/v6.py` (`V6Bridge`, `V6Network`): each round is one task on the
   lower server, as a user of it;
 - the image includes `vantage6-client`;

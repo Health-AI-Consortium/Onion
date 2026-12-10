@@ -14,7 +14,7 @@ node, the Onion entrypoint runs ``central`` instead, in the bridge container, wi
 kwargs the top layer sent to ``local`` (merged with ``overrides``) and a client for the
 network below (:class:`onion.v6.sub_central.BridgeClient`): ``client.organization.list()``
 gives its sites as organizations 1..n, each ``client.task.create`` is one round on the
-sites of the given organizations, and ``client.wait_for_results`` returns one result
+sites of the given organizations (through the node's :class:`onion.bridge.Bridge`), and ``client.wait_for_results`` returns one result
 per site. Organization ids from the top layer mean nothing below, so override them
 (e.g. ``{"config": {"participating_orgs": None}}`` if ``central`` then uses all
 organizations). Whatever ``central`` returns is the bridge's result, so it must look

@@ -21,7 +21,10 @@ vantage6 = [
     "vantage6-algorithm-store==4.15.3",
     "vantage6-algorithm-tools==4.15.3",
 ]
-nvflare = ["nvflare==2.9.1"]  # the bridge image's second venv is built from this group
+nvflare = [
+    "nvflare==2.9.1",
+    "docker==7.1.0",  # onion.allowlist parses image names with it (as vantage6 does)
+]  # the bridge image's second venv is built from this group
 dev = [
     "flake8>=7.4.0",
 ]

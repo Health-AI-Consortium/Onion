@@ -6,17 +6,18 @@ the organizations of one collaboration there, by name. Each round is one task on
 organizations of that round's sites, with the same image as the bridge's own task;
 the lower nodes run it like any other task.
 
-:class:`V6Bridge` reads the settings (``ONION_V6_*``), :class:`V6Network` is the network
-below (:class:`onion.v6.sub_central.LowerNetwork`).
+:class:`V6Bridge` is the :class:`~onion.bridge.base.Bridge`: it reads the settings
+(``ONION_V6_*``) and logs in at its first round. :class:`V6Network` is its session: it
+runs the rounds as tasks with the logged-in client.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import time
-from typing import Any, Callable, Iterator
+from typing import Any, Callable
 
+from onion.bridge.base import Bridge
 from onion.protocol import Envelope
 
 PER_PAGE = 100  # items per page when listing from the lower server
@@ -32,8 +33,9 @@ def _ids(value: str | None, name: str) -> list[int] | None:
         raise ValueError(f"{name} must be comma-separated organization ids, not {value!r}") from None
 
 
-class V6Bridge:
-    """Runs envelopes on a lower vantage6 network from a bridge node. Settings (env vars):
+class V6Bridge(Bridge):
+    """The vantage6 network below a bridge node. Logs in once per bridge call, at the
+    first round (or :meth:`sites`). Settings (env vars):
 
     - ``ONION_V6_SERVER_URL``: the lower server, e.g. ``https://v6.example.org``.
       Setting it makes this node a v6 bridge node (:attr:`configured`).
@@ -50,6 +52,8 @@ class V6Bridge:
       collaboration is encrypted.
     - ``ONION_V6_TIMEOUT``: seconds a round may take before its task is killed and the
       bridge call fails (default: no limit).
+
+    :meth:`from_client` makes one around an already logged-in client instead.
     """
 
     def __init__(self, getenv: Callable[[str], str | None] = os.environ.get):
@@ -93,16 +97,30 @@ class V6Bridge:
         client.setup_encryption(self.private_key or None)  # also needed without encryption
         return client
 
-    @contextlib.contextmanager
-    def rounds(self) -> Iterator["V6Network"]:
-        """The network below for one bridge call (logs in once, for all its rounds)."""
-        yield V6Network(self.connect(), self.collaboration, self.organizations, self.databases, self.timeout)
+    @classmethod
+    def from_client(cls, client, collaboration: int, organizations: list[int] | None = None,
+                    databases: list[dict] | None = None, timeout: float | None = None) -> "V6Bridge":
+        """A bridge whose rounds go through ``client``, an already logged-in ``UserClient``
+        (or a stand-in for one), instead of logging in with ``ONION_V6_*`` settings."""
+        bridge = cls(lambda name: None)
+        bridge._session = V6Network(client, collaboration, organizations, databases, timeout)
+        return bridge
+
+    def _open(self) -> "V6Network":
+        if not self.configured:
+            raise RuntimeError("not a vantage6 bridge node (set ONION_V6_SERVER_URL)")
+        return V6Network(self.connect(), self.collaboration, self.organizations, self.databases, self.timeout)
+
+    def _run(self, network: "V6Network", envelope: Envelope) -> dict:
+        return network.run(envelope)
+
+    def _sites(self, network: "V6Network") -> list[str]:
+        return network.sites()
 
 
 class V6Network:
     """The organizations of a collaboration on a lower vantage6 server, as the sites
-    below a bridge (:class:`onion.v6.sub_central.LowerNetwork`); sites are named after
-    the organizations.
+    below a :class:`V6Bridge` (its session); sites are named after the organizations.
 
     ``client`` is a logged-in ``UserClient`` (:meth:`V6Bridge.connect`). Only its
     ``request`` (raw server responses) and ``_decrypt_field`` are used, plus

@@ -99,20 +99,37 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image (release)
-        if: startsWith(github.ref, 'refs/tags/release/v')
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
-        with:
-          context: ./
-          push: true
-          tags: |
-            ghcr.io/${{ env.REPO }}:latest
-            ghcr.io/${{ env.REPO }}:${{ steps.extract_tag.outputs.release_tag }}
+      # Two images: the Onion base image (Dockerfile) as ghcr.io/<repo>/base, then the
+      # MNIST example on it (Dockerfile.example) as ghcr.io/<repo>, built against the
+      # base just pushed.
+      - name: Set image tags
+        id: tags
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/release/v* ]]; then
+            TAGS="latest ${{ steps.extract_tag.outputs.release_tag }}"
+          else
+            TAGS="dev"
+          fi
+          FIRST="${TAGS##* }"
+          {
+            echo "base<<EOF"; for t in $TAGS; do echo "${REGISTRY}/${REPO}/base:$t"; done; echo "EOF"
+            echo "example<<EOF"; for t in $TAGS; do echo "${REGISTRY}/${REPO}:$t"; done; echo "EOF"
+            echo "base_ref=${REGISTRY}/${REPO}/base:${FIRST}"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker image (dev)
-        if: github.ref == 'refs/tags/dev'
+      - name: Build and push base image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: ./
+          file: ./Dockerfile
           push: true
-          tags: ghcr.io/${{ env.REPO }}:dev
+          tags: ${{ steps.tags.outputs.base }}
+
+      - name: Build and push example image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: ./
+          file: ./Dockerfile.example
+          build-args: ONION_BASE=${{ steps.tags.outputs.base_ref }}
+          push: true
+          tags: ${{ steps.tags.outputs.example }}

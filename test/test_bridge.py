@@ -17,12 +17,12 @@ import tempfile
 from pathlib import Path
 
 import onion
-from onion.bridge import bridge_from_env
+from onion.bridge import Bridge, bridge_from_env
 from onion.bridge.flare import FlareBridge, ServedJobScript
 from onion.bridge.v6 import V6Bridge
 from onion.protocol import Envelope
 from onion.sub_central import merge
-from onion.v6.mock import InProcessNetwork, run_as_node
+from onion.v6.mock import InProcessBridge, run_as_node
 from onion.v6.sub_central import BridgeClient, run_sub_central
 
 SITES = ["site-1", "site-2"]
@@ -183,6 +183,30 @@ def test_bridge_settings():
     print("bridge settings: ok", flush=True)
 
 
+def test_flare_bridge_session():
+    """One job script per bridge call: started at the first round, stopped at close()."""
+    with tempfile.TemporaryDirectory(prefix="onion-test-") as tmp:
+        env = {"ONION_FLARE_ENV": "sim", "ONION_FLARE_N_CLIENTS": str(len(SITES)),
+               "ONION_NVFLARE_PYTHON": str(fake_nvflare_python(Path(tmp)))}
+        bridge = FlareBridge(env.get)
+        assert isinstance(bridge, Bridge) and bridge._session is None  # making one starts nothing
+        with bridge:
+            assert bridge.sites() == SITES
+            served = bridge._session
+            for i in (1, 2):
+                out = bridge.run(Envelope(method="echo", package="examples.echo", kwargs={"i": i}))
+                assert out["sites"] == SITES and out["results"][0]["kwargs"] == {"i": i}, out
+            assert bridge._session is served  # same job script for every round
+        assert served.proc.returncode == 0  # stopped at the end of the block
+        e = expect(RuntimeError, lambda: bridge.sites())
+        assert "already ended" in str(e), e
+
+        unused = FlareBridge(env.get)
+        unused.close()  # never started: nothing to stop
+        expect(RuntimeError, lambda: unused.run(Envelope(method="echo", package="examples.echo")))
+    print("Flare bridge session: ok", flush=True)
+
+
 def test_bridge_selection():
     def bridge(**env):
         return bridge_from_env(env.get)
@@ -197,7 +221,7 @@ def test_bridge_selection():
 
 
 def test_sub_central():
-    network = InProcessNetwork(SITES)
+    network = InProcessBridge(SITES)
     result = run_sub_central("examples.echo", {"method": "walk", "kwargs": {"value": 1, "rounds": 5}}, network)
     assert result["rounds"] == 2 and len(network.envelopes) == 2, result  # overrides win over the top layer's
     assert network.envelopes[0].kwargs == {"value": 1} and network.envelopes[0].package == "examples.echo"
@@ -205,22 +229,23 @@ def test_sub_central():
 
     # the stand-in client: the sites below as organizations 1..n
     token = fake_jwt({"sub": {"type": "container", "image": IMAGE, "organization_id": 7, "collaboration_id": 3}})
-    client = BridgeClient("examples.echo", InProcessNetwork(["site-b", "site-a"]), token=token)
+    client = BridgeClient("examples.echo", InProcessBridge(["site-b", "site-a"]), token=token)
     assert client.organization.list() == [{"id": 1, "name": "site-a"}, {"id": 2, "name": "site-b"}]
     assert client.organization.get(2) == {"id": 2, "name": "site-b"}
     assert client.image == IMAGE and client.organization_id == 7  # from the token, as AlgorithmClient does
     task = client.task.create(input_={"method": "echo", "kwargs": {"i": 1}}, organizations=[2])
     assert client.task.get(task["id"])["status"] == "completed"
-    assert client.network.envelopes[-1].sites == ["site-b"] and client.network.envelopes[-1].image == IMAGE
+    assert client.bridge.envelopes[-1].sites == ["site-b"] and client.bridge.envelopes[-1].image == IMAGE
     results = client.wait_for_results(task["id"])
     assert len(results) == 1 and results[0]["kwargs"] == {"i": 1}, results
     assert client.result.from_task(task["id"]) == results
     task = client.task.create(input_={"method": "echo"}, organizations=[2, 1, 2])
-    assert client.network.envelopes[-1].sites == ["site-a", "site-b"] and len(client.wait_for_results(task["id"])) == 2
+    assert client.bridge.envelopes[-1].sites == ["site-a", "site-b"] and len(client.wait_for_results(task["id"])) == 2
     for bad in ([3], [], None):  # not a site below; no organizations
         expect(ValueError, lambda: client.task.create(input_={"method": "echo"}, organizations=bad))
     expect(ValueError, lambda: client.task.create(input_={}, organizations=[1]))  # no method
     expect(ValueError, lambda: client.organization.get(3))
+    expect(TypeError, lambda: BridgeClient("examples.echo", object(), token=token))  # not a Bridge
 
     # anything else is AlgorithmClient's own: it needs the top layer's server
     e = expect(RuntimeError, lambda: client.collaboration.get())
@@ -230,7 +255,7 @@ def test_sub_central():
     original = AlgorithmClient.request
     AlgorithmClient.request = lambda self, endpoint, *args, **kwargs: requests.append(endpoint) or {"id": 0}
     try:
-        client = BridgeClient("examples.echo", InProcessNetwork(SITES), token=token, host="http://v6", port=5000)
+        client = BridgeClient("examples.echo", InProcessBridge(SITES), token=token, host="http://v6", port=5000)
         client.collaboration.get()
         client.task.get(99)  # not one of this client's tasks
     finally:
@@ -271,6 +296,7 @@ def test_served_job_script():
 if __name__ == "__main__":
     test_entrypoint()
     test_bridge_settings()
+    test_flare_bridge_session()
     test_bridge_selection()
     test_sub_central()
     test_served_job_script()

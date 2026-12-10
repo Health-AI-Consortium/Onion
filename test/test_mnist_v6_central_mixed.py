@@ -29,9 +29,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from onion.bridge.v6 import V6Network
+from onion.bridge.v6 import V6Bridge
 from onion.protocol import Envelope
-from onion.v6.mock import FakeUserClient, InProcessNetwork, MockClient, mock_datasets, node_bridge
+from onion.v6.mock import FakeUserClient, InProcessBridge, MockClient, mock_datasets, node_bridge
 from onion.v6.sub_central import run_sub_central
 from test.mnist_chain import PARTITIONS, REGULAR_ORG, check_sub_central_result, run_central
 from test.test_mnist_v6_central_flare import N_FLARE_SITES, bridge_node_env
@@ -44,11 +44,11 @@ FLARE_SITES = [f"site-{i + 1}" for i in range(N_FLARE_SITES)]
 def v6_bridge(package: str, lower: FakeUserClient):
     """The v6 bridge org: its sub-central's rounds are tasks on the lower v6 server."""
     def bridge(envelope: Envelope):
-        return run_sub_central(package, envelope.to_v6_input(), V6Network(lower, COLLABORATION), IMAGE)
+        return run_sub_central(package, envelope.to_v6_input(), V6Bridge.from_client(lower, COLLABORATION), IMAGE)
     return bridge
 
 
-def in_process_bridge(package: str, network: InProcessNetwork):
+def in_process_bridge(package: str, network: InProcessBridge):
     """A stand-in for the Flare bridge org: its sub-central's rounds run on pretend sites."""
     def bridge(envelope: Envelope):
         return run_sub_central(package, envelope.to_v6_input(), network, IMAGE)
@@ -60,7 +60,7 @@ def test_mixed_walk():
     a Flare-like sub-network of 3 sites, each returning one result to the top layer."""
     package = "examples.echo"
     lower = FakeUserClient(package, {10: "org-c", 11: "org-d"}, COLLABORATION)
-    network = InProcessNetwork(["site-1", "site-2", "site-3"])
+    network = InProcessBridge(["site-1", "site-2", "site-3"])
     client = MockClient(mock_datasets(3), package, bridges={
         V6_ORG: v6_bridge(package, lower), FLARE_ORG: in_process_bridge(package, network)})
     task = client.task.create(input_={"method": "walk", "kwargs": {"value": 0}},
@@ -95,7 +95,7 @@ def run_mnist(flare_bridge) -> dict:
 
 
 def test_mixed_mnist_fast():
-    network = InProcessNetwork(FLARE_SITES)
+    network = InProcessBridge(FLARE_SITES)
     run_mnist(in_process_bridge("examples.mnist_sub_central", network))
     assert len(network.envelopes) == 4, len(network.envelopes)
     print("mixed sub-networks (MNIST, v6 + in-process): ok", flush=True)

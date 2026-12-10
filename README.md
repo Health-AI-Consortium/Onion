@@ -49,7 +49,8 @@ Training runs as a loop of tasks across the layers:
 3. The top-level `central` collects the results, aggregates them, and starts the next round.
 
 The Onion-specific code in the user's algorithm is one decorator,
-`@onion.sub_central(central)` on `local`, plus the image's Dockerfile. See
+`@onion.sub_central(central)` on `local`, plus an image built `FROM` the Onion base image
+(see `Dockerfile.example`). See
 [`PLAN.md`](PLAN.md) for the current plan, and [`archive/PLAN.md`](archive/PLAN.md) for
 the earlier design and phases.
 
@@ -90,7 +91,8 @@ below a bridge can also be **another vantage6 network** (v6 → v6):
   - `organization.list()` gives the sites below (Flare sites, or the lower v6
     collaboration's organizations, by name) as organizations 1..n, in site-name
     order;
-  - `task.create(organizations=...)` is one round on those sites;
+  - `task.create(organizations=...)` is one round on those sites: it calls the node's
+    bridge (`onion.bridge.Bridge`: `FlareBridge` or `V6Bridge`), `bridge.run(envelope)`;
   - `wait_for_results` gives one result per site.
 
   Its return value goes up as one org's result. `overrides` changes the kwargs one
@@ -102,8 +104,9 @@ below a bridge can also be **another vantage6 network** (v6 → v6):
   layer. The Flare server doesn't combine results itself, so a Flare network that
   requires that no per-site result ever leaves its server can't join this way.
 - `onion.bridge.v6`: the v6 → v6 bridge. `V6Bridge` logs in to the lower server as a
-  user; `V6Network` runs each round as one task on the organizations of that round's
-  sites, with the bridge's own image, and returns their results in site-name order.
+  user, once per bridge call; each round is one task (`V6Network`) on the organizations
+  of that round's sites, with the bridge's own image, and returns their results in
+  site-name order.
 
 Not tested yet: a real vantage6 bridge node. The tests run the entrypoint as a
 subprocess the way a node would, and the full chain with a mocked top-level vantage6,
@@ -132,10 +135,11 @@ its own sub-network underneath).
 | `archive/` | Earlier design plan (`PLAN.md`) and the concern review it led to. |
 | `onion/protocol.py` | `Envelope`: the function call (one round) a bridge sends to the network below. |
 | `onion/v6/entrypoint.py` | Entrypoint for algorithm images (replaces `wrap_algorithm()`): runs sub-centrals on bridge nodes. |
-| `onion/bridge/flare.py` | `FlareBridge`: runs Onion's Flare job script (`onion/flare/job.py`) in the nvflare venv for one bridge call, configured by `ONION_FLARE_*` env vars. |
+| `onion/bridge/base.py` | `Bridge`: base class of every bridge, the network below as `BridgeClient` calls it (`run`, `sites`, `close`); one session per bridge call, opened at the first round. |
+| `onion/bridge/flare.py` | `FlareBridge`: runs Onion's Flare job script (`onion/flare/job.py`) in the nvflare venv, one job per bridge call, configured by `ONION_FLARE_*` env vars. |
 | `onion/bridge/__init__.py` | `bridge_from_env`: which bridge (if any) this node is configured as. |
-| `onion/bridge/v6.py` | `V6Bridge`, `V6Network`: v6 → v6 bridge, each round a task on a lower vantage6 server (`ONION_V6_*` settings). |
-| `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs; `InProcessNetwork`, a pretend lower network; `FakeUserClient`, a pretend lower vantage6 server. |
+| `onion/bridge/v6.py` | `V6Bridge` (with `V6Network`, its session): v6 → v6 bridge, each round a task on a lower vantage6 server (`ONION_V6_*` settings, or `V6Bridge.from_client`). |
+| `onion/v6/mock.py` | `MockClient`: vantage6's `MockAlgorithmClient` with the `UserClient` `task.create` signature, and optional bridge orgs; `InProcessBridge`, a pretend bridge; `FakeUserClient`, a pretend lower vantage6 server. |
 | `onion/flare/executor.py` | `OnionExecutor`: generic Flare client script; runs the envelope's v6 function per site the way a v6 node does: `docker run` of the unmodified image, or `wrap_algorithm()` in a subprocess (dev). |
 | `onion/flare/site.py` | Per-site config (`ONION_SITE_CONFIG`, required: without one a site runs nothing): runner (docker, the default, or python for dev), the runner's allowlist (`allowed_images` or `allowed_packages`, both required), databases, mounts, extra env. |
 | `onion/allowlist.py` | Allowlists in the format of a vantage6 node's `allowed_algorithms` (regexes or image names), so site admins can copy entries from a v6 node config. |
@@ -150,7 +154,8 @@ its own sub-network underneath).
 | `onion/v6/sub_central.py` | Runs a sub-central on a bridge node with `BridgeClient`, an `AlgorithmClient` whose organizations are the sites below (`task.create` = one round on them). |
 | `experiments/flare_top/` | Earlier Flare-on-top experiment; unmaintained. |
 | `main.py` | Runs the example's `central` on a real vantage6 server (reads `credentials.py`). |
-| `Dockerfile` | vantage6 algorithm image (based on `algorithm-base:4.15`) for `examples.mnist`, with the Onion entrypoint. |
+| `Dockerfile` | Onion base image (based on `algorithm-base:4.15`): Onion, its entrypoint, the vantage6 client, the nvflare venv and uv. No algorithm. |
+| `Dockerfile.example` | Algorithm image on the base image, for `examples.mnist` (`PKG_NAME` selects the package); the template for your own. |
 | `test/` | Tests (see below), plus MNIST download and partitioning utilities in `test/test_data/`. |
 | `.github/workflows/github_actions.yaml` | CI: lint, tests, and Docker image build/push on release tags. |
 
@@ -234,13 +239,26 @@ The tests subsample the data (`max_samples`) to keep them quick.
 
 ### Running against real servers
 
-The algorithm is deployed as a standard Vantage6 algorithm: the `Dockerfile` is based on
-Vantage6's `algorithm-base` image, and its entrypoint (`python -m onion.v6.entrypoint`)
-runs the `examples.mnist` package like `wrap_algorithm()` does. CI builds the image and pushes it to GitHub Container Registry when
-you create a release tag (`release/vX.Y.Z`, or `dev`); you then point a Vantage6
-algorithm configuration at that image.
+The algorithm is deployed as a standard Vantage6 algorithm, in two images:
 
-The image also contains a second venv with nvflare (`/opt/onion-nvf`, built from the
+- the **base image** (`Dockerfile`): Vantage6's `algorithm-base` plus Onion, with the
+  Onion entrypoint (`python -m onion.v6.entrypoint`) as its `CMD`;
+- the **algorithm image** (`Dockerfile.example`), `FROM` the base image: the algorithm's
+  dependencies and package, and `PKG_NAME`, the package the entrypoint runs like
+  `wrap_algorithm()` does (here `examples.mnist`).
+
+```bash
+docker build -t onion-base:dev .
+docker build -f Dockerfile.example --build-arg ONION_BASE=onion-base:dev \
+  --build-arg PKG_NAME=examples.mnist -t onion-mnist:dev .
+```
+
+CI builds both and pushes them to GitHub Container Registry when you create a release
+tag (`release/vX.Y.Z`, or `dev`): the base image as `ghcr.io/<repo>/base`, the MNIST
+image as `ghcr.io/<repo>`. You then point a Vantage6 algorithm configuration at the
+algorithm image.
+
+The base image also contains a second venv with nvflare (`/opt/onion-nvf`, built from the
 locked `nvflare` dependency group). It's only used on a **bridge node**: a vantage6 node
 whose algorithms get `ONION_FLARE_STARTUP_KIT` (path to a Flare admin startup kit inside
 the container) or, for testing, `ONION_FLARE_ENV=sim` + `ONION_FLARE_N_CLIENTS`. See
