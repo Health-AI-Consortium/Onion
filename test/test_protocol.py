@@ -20,9 +20,9 @@ def test_validation():
     ):
         try:
             bad()
-        except ValueError:
+        except (ValueError, TypeError):
             continue
-        raise AssertionError("expected ValueError")
+        raise AssertionError("expected ValueError or TypeError")
 
 
 if __name__ == "__main__":

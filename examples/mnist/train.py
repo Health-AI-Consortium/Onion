@@ -4,7 +4,7 @@ from torch.nn import CrossEntropyLoss
 from torch.optim import Adam
 from torch.utils.data import DataLoader, TensorDataset
 
-from .model import get_model
+from .model import base_NN
 
 
 def train_locally(config, model_weights, data):
@@ -23,7 +23,7 @@ def train_locally(config, model_weights, data):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    model = get_model(config)
+    model = base_NN()
     if model_weights:
         model.load_weights(model_weights)
     model = model.to(device)

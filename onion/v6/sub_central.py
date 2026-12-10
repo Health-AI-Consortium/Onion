@@ -168,7 +168,9 @@ def run_sub_central(package: str, input_data: dict, bridge: Bridge, image: str |
     """
     from vantage6.algorithm.tools.util import info
 
-    method = input_data["method"]
+    method = input_data.get("method")
+    if not method:
+        raise ValueError("task input has no method")
     settings = sub_central_of(package, method)
     central = settings["central"]
     info(f"onion bridge: running {package}.{method}'s sub-central "

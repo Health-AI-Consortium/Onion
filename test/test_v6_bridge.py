@@ -57,7 +57,7 @@ def test_settings():
     b.connect = lambda: clients.append(lower()) or clients[-1]
     with b:
         assert clients == []  # nothing yet
-        assert b.sites() == ["alpha", "zeta"] and b.session().timeout == 5.0
+        assert sorted(b.sites()) == ["alpha", "zeta"] and b.session().timeout == 5.0
         b.run(walk())
         b.run(walk())
     assert len(clients) == 1 and len(clients[0].tasks) == 2
@@ -67,7 +67,7 @@ def test_settings():
     # around an already logged-in client: no settings, no login
     client = lower()
     b = V6Bridge.from_client(client, COLLABORATION, organizations=[9])
-    assert b.sites() == ["mid"] and b.run(walk())["sites"] == ["mid"] and len(client.tasks) == 1
+    assert sorted(b.sites()) == ["mid"] and b.run(walk())["sites"] == ["mid"] and len(client.tasks) == 1
     expect(RuntimeError, lambda: V6Bridge({}.get).sites())  # not configured
     print("v6 bridge settings: ok", flush=True)
 
@@ -75,7 +75,7 @@ def test_settings():
 def test_network():
     client = lower()
     network = V6Network(client, COLLABORATION)
-    assert network.sites() == ["alpha", "mid", "zeta"]
+    assert sorted(network.sites()) == ["alpha", "mid", "zeta"]
     assert network.site_ids() == {"alpha": 7, "mid": 9, "zeta": 3}
 
     # all sites: one task on all organizations; results in site-name order
@@ -104,7 +104,7 @@ def test_network():
     assert "alpha: crashed" in str(e) and "TypeError" in str(e), e
 
     # the organizations setting: a subset; one that isn't in the collaboration
-    assert V6Network(lower(), COLLABORATION, organizations=[9, 3]).sites() == ["mid", "zeta"]
+    assert sorted(V6Network(lower(), COLLABORATION, organizations=[9, 3]).sites()) == ["mid", "zeta"]
     e = expect(ValueError, lambda: V6Network(lower(), COLLABORATION, organizations=[3, 4]).sites())
     assert "[4]" in str(e), e
     e = expect(RuntimeError, lambda: V6Network(lower(), COLLABORATION + 1).sites())  # wrong collaboration
@@ -126,7 +126,7 @@ def test_network():
     v6.PER_PAGE = 2
     try:
         paged = V6Network(lower(), COLLABORATION)
-        assert paged.sites() == ["alpha", "mid", "zeta"]
+        assert sorted(paged.sites()) == ["alpha", "mid", "zeta"]
         assert [r["n"] for r in paged.run(walk())["results"]] == [2, 3, 1]
     finally:
         v6.PER_PAGE = old

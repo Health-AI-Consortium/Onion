@@ -4,7 +4,7 @@ from vantage6.algorithm.client import AlgorithmClient
 from vantage6.algorithm.tools.decorators import algorithm_client
 
 from .average import average
-from .model import get_model
+from .model import base_NN
 from .serialization import pt_to_dict
 
 
@@ -15,7 +15,7 @@ def central(client: AlgorithmClient, config: dict, model_weights: dict = None) -
     participating_orgs = config.get("participating_orgs") or [org["id"] for org in client.organization.list()]
 
     if model_weights is None:
-        model_weights = pt_to_dict(get_model(config).get_weights())
+        model_weights = pt_to_dict(base_NN().get_weights())
 
     metrics = {}
     sample_sizes = []

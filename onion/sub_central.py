@@ -26,7 +26,6 @@ the bridge node; only its return value goes up to the top layer.
 """
 from __future__ import annotations
 
-import functools
 from typing import Any, Callable
 
 SUB_CENTRAL_ATTR = "__onion_sub_central__"
@@ -41,19 +40,11 @@ def sub_central(central: Callable, overrides: dict | None = None) -> Callable:
         overrides: merged into the kwargs on the bridge node (nested dicts are merged),
             e.g. ``{"config": {"num_rounds": 2}}`` for fewer rounds one layer down.
     """
-    if not callable(central):
-        raise TypeError("central must be a function, e.g. the package's central")
-    if overrides is not None and not isinstance(overrides, dict):
-        raise TypeError("overrides must be a dict of kwargs")
     settings = {"central": central, "overrides": dict(overrides or {})}
 
     def decorate(fn: Callable) -> Callable:
-        @functools.wraps(fn)  # keeps other decorators' markers, e.g. @data's
-        def wrapper(*args, **kwargs):
-            return fn(*args, **kwargs)
-
-        setattr(wrapper, SUB_CENTRAL_ATTR, settings)
-        return wrapper
+        setattr(fn, SUB_CENTRAL_ATTR, settings)
+        return fn
 
     return decorate
 

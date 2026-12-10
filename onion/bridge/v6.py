@@ -166,7 +166,7 @@ class V6Network:
         return dict(self._ids)
 
     def sites(self) -> list[str]:
-        return sorted(self.site_ids())
+        return list(self.site_ids())
 
     def run(self, envelope: Envelope) -> dict:
         """One round: a task on the organizations of ``envelope.sites`` (None: all).

@@ -13,11 +13,11 @@ Envelopes arrive
 - as Flare app commands (deployments; they time out after a few seconds, so they
   only queue and report): ``onion.submit`` ``{"envelope": {...}}`` → ``{"round": id}``,
   ``onion.status`` ``{"round": id}`` → ``{"status": "queued"|"running"|"done",
-  "output"?}``, ``onion.sites`` → ``{"sites": [...]}`` (the job's sites, sorted),
+  "output"?}``, ``onion.sites`` → ``{"sites": [...]}`` (the job's sites),
   ``onion.stop``;
 - or, with ``inbox`` (the simulator, which has no admin interface; same machine as
-  the bridge): as ``<id>.envelope.json`` files in that directory; the output goes to
-  ``<id>.output.json``. The job's sites are in ``sites.json``, and a ``STOP`` file
+  the bridge): as ``<id>.envelope.json`` files in that directory, which the controller
+  deletes when it picks them up; the output goes to ``<id>.output.json``. The job's sites are in ``sites.json``, and a ``STOP`` file
   ends the job.
 
 The job also ends after ``idle_timeout`` seconds without envelopes (e.g. when the
@@ -38,7 +38,6 @@ from onion.flare.executor import ENVELOPE_META_KEY, ERROR_META_KEY, RESULT_META_
 from onion.protocol import Envelope
 
 TASK_NAME = "onion"
-OUTPUT_FILE = "onion_output.json"
 SUBMIT, STATUS, SITES, STOP = "onion.submit", "onion.status", "onion.sites", "onion.stop"
 STOP_FILE = "STOP"
 SITES_FILE = "sites.json"
@@ -102,11 +101,6 @@ class OnionController(ModelController):
             output.pop("results", None)
         return output
 
-    def _write_output(self, output: dict) -> None:
-        path = Path(self.get_run_dir()) / OUTPUT_FILE
-        path.write_text(json.dumps(output))
-        self.info(f"Wrote {path}")
-
     # --- serving --------------------------------------------------------------
 
     def _enqueue(self, envelope: Envelope, round_id: str | None = None) -> str:
@@ -144,15 +138,14 @@ class OnionController(ModelController):
             return
         for path in sorted(inbox.glob("*.envelope.json")):
             round_id = path.name[:-len(".envelope.json")]
-            if round_id in self._rounds:
-                continue
             try:
                 envelope = Envelope.load(path)
             except Exception as e:
-                self._rounds[round_id] = {"status": "done"}
                 self._write_inbox_output(round_id, {"sites": [], "errors": {
                     "server": f"invalid envelope: {type(e).__name__}: {e}"}})
                 continue
+            finally:
+                path.unlink()  # picked up: not seen again on the next scan
             self._enqueue(envelope, round_id)
 
     def _write_inbox_output(self, round_id: str, output: dict) -> None:
@@ -161,7 +154,7 @@ class OnionController(ModelController):
         os.replace(tmp, Path(self.inbox) / f"{round_id}.output.json")
 
     def run(self) -> None:
-        self._sites = sorted(self.sample_clients())  # the sites that joined this job
+        self._sites = list(self.sample_clients())  # the sites that joined this job
         if self.inbox is None:
             for topic, handler in ((SUBMIT, self._on_submit), (STATUS, self._on_status), (SITES, self._on_sites),
                                    (STOP, self._on_stop)):
@@ -172,7 +165,7 @@ class OnionController(ModelController):
             os.replace(tmp, Path(self.inbox) / SITES_FILE)
         self.info(f"Serving Onion envelopes on {self._sites} from {self.inbox or 'app commands'} "
                   f"(idle timeout {self.idle_timeout} s)")
-        last_activity, served = time.monotonic(), 0
+        last_activity = time.monotonic()
         while not self.abort_signal.triggered:
             if self.inbox is not None:
                 self._scan_inbox()
@@ -194,16 +187,10 @@ class OnionController(ModelController):
             with self._lock:
                 self._rounds[round_id].update(status="done", output=output, finished=time.monotonic())
                 self._prune()
-            served += 1
             last_activity = time.monotonic()
         self._stop.set()
-        self._write_output({"rounds": served})
 
     def _prune(self) -> None:
-        finished = sorted((r["finished"], k) for k, r in self._rounds.items() if r["status"] == "done"
-                          and "finished" in r)
+        finished = sorted((r["finished"], k) for k, r in self._rounds.items() if r["status"] == "done")
         for _, round_id in finished[:-KEEP_FINISHED_ROUNDS]:
-            if self.inbox is None:  # inbox round ids must stay known, or the file is picked up again
-                del self._rounds[round_id]
-            else:
-                self._rounds[round_id].pop("output", None)
+            del self._rounds[round_id]

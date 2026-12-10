@@ -89,12 +89,10 @@ def main() -> None:
     from vantage6.algorithm.tools.wrap import load_input, wrap_algorithm
 
     package = os.environ.get("PKG_NAME")  # set in the Dockerfile, not encoded
-    if package and is_bridge_node():
+    if package and is_bridge_node():  # a bridge node only bridges: every task runs a sub-central
         input_data = load_input(env("INPUT_FILE"))
-        method = input_data.get("method")
-        if method:  # a bridge node only bridges: every task runs a sub-central
-            decode_environ()
-            return run_bridge(package, input_data)
+        decode_environ()
+        return run_bridge(package, input_data)
     wrap_algorithm()
 
 

@@ -42,7 +42,8 @@ class Bridge(ABC):
         return self._run(self.session(), envelope)
 
     def sites(self) -> list[str]:
-        """The names of the sites below this bridge, sorted."""
+        """The names of the sites below this bridge, in any order (``BridgeClient`` sorts
+        and caches them)."""
         return self._sites(self.session())
 
     def close(self) -> None:
@@ -67,7 +68,7 @@ class Bridge(ABC):
 
     @abstractmethod
     def _sites(self, session) -> list[str]:
-        """The sorted site names, with the open session."""
+        """The site names, in any order, with the open session."""
 
     def _close(self, session) -> None:
         """End the session (default: nothing to end)."""

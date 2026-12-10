@@ -16,20 +16,6 @@ environment.
 import argparse
 import os
 import sys
-from pathlib import Path
-
-
-def default_username(startup_kit: str) -> str:
-    """A Flare admin kit's directory is named after its user, e.g. ``lead@nvidia.com``."""
-    name = Path(startup_kit).resolve().name
-    return name if "@" in name else "admin@nvidia.com"
-
-
-def bridge_result(output: dict) -> dict:
-    """A round's controller output as its result for the bridge (or ``RuntimeError``)."""
-    if output["errors"]:
-        raise RuntimeError("; ".join(f"{k}: {v}" for k, v in output["errors"].items()))
-    return {"results": output["results"], "sites": output["sites"]}
 
 
 def main() -> int:
@@ -42,6 +28,7 @@ def main() -> int:
     parser.add_argument("--idle_timeout", type=int, default=600,
                         help="seconds the job waits for the next envelope before ending")
     parser.add_argument("--env", choices=["sim", "prod"], default="sim")
+    # --env prod needs --startup_kit; FlareBridge checks that before starting this script
     parser.add_argument("--startup_kit", help="admin startup kit of the Flare deployment (--env prod)")
     parser.add_argument("--username", help="Flare admin user (--env prod; default: the kit's admin)")
     args = parser.parse_args()
@@ -49,8 +36,6 @@ def main() -> int:
     if args.n_clients < 1:
         parser.error("--n_clients must be at least 1")
     if args.env == "prod":
-        if not args.startup_kit:
-            parser.error("--env prod needs --startup_kit")
         job = ProdServedJob(args.n_clients, args.startup_kit, args.username, args.timeout, args.idle_timeout)
     else:
         job = SimServedJob(args.n_clients, args.timeout, args.idle_timeout)

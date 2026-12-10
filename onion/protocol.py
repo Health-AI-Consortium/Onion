@@ -46,11 +46,7 @@ class Envelope:
             raise ValueError(
                 f"Unsupported onion protocol version {version} (expected {PROTOCOL_VERSION})"
             )
-        known = cls.__dataclass_fields__.keys()
-        unknown = set(d) - set(known)
-        if unknown:
-            raise ValueError(f"Unknown envelope fields: {sorted(unknown)}")
-        return cls(**d)
+        return cls(**d)  # TypeError for unknown or missing fields
 
     def dump(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict()))

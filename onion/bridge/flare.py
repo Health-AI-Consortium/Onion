@@ -6,10 +6,10 @@ is one Flare job, which runs one or more envelopes (rounds) as the bridge sends 
 
     <nvflare python> onion/flare/job.py --n_clients <n> --reply_fd <fd> [--env ... --timeout ...]
 
-Requests are JSON lines on its stdin: ``{"envelope": <file>, "output": <file>}`` (one
-round) or ``{"sites": true}``. Replies are JSON lines on ``--reply_fd``: ``{"ok": true}``
-(the round's result is in the output file), ``{"ok": true, "sites": [...]}``, or
-``{"error": "..."}`` (that request failed; the job keeps serving). At EOF on stdin the
+Requests are JSON lines on its stdin: ``{"envelope": {...}}`` (one round) or
+``{"sites": true}``. Replies are JSON lines on ``--reply_fd``: ``{"ok": true, "result":
+{...}}``, ``{"ok": true, "sites": [...]}``, or ``{"error": "..."}`` (that request
+failed; the job keeps serving). At EOF on stdin the
 job is stopped and the script exits (see :mod:`onion.flare.serve`).
 
 :class:`FlareBridge` is what a bridge node uses (:mod:`onion.v6.entrypoint`), a
@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -111,7 +110,6 @@ class ServedJobScript:
 
     def __init__(self, command: list[str], n_clients: int, extra_args: list[str] | None = None,
                  env: dict | None = None, cwd: str | Path | None = None):
-        self._tmp = tempfile.TemporaryDirectory(prefix="onion-bridge-")
         read_fd, write_fd = os.pipe()
         try:
             self.proc = subprocess.Popen(
@@ -122,8 +120,6 @@ class ServedJobScript:
         finally:
             os.close(write_fd)
         self.replies = os.fdopen(read_fd)
-        self.count = 0
-        self._sites: list[str] | None = None
 
     def _request(self, request: dict) -> dict:
         try:
@@ -138,23 +134,17 @@ class ServedJobScript:
 
     def run(self, envelope: Envelope) -> Any:
         """Run one round; ``{"results": [...], "sites": [...]}``, one result per site."""
-        self.count += 1
-        envelope_path = Path(self._tmp.name) / f"envelope-{self.count}.json"
-        output_path = Path(self._tmp.name) / f"result-{self.count}.json"
-        envelope.dump(envelope_path)
-        reply = self._request({"envelope": str(envelope_path), "output": str(output_path)})
+        reply = self._request({"envelope": envelope.to_dict()})
         if "error" in reply:
             raise RuntimeError(f"Flare round failed: {reply['error']}")
-        return json.loads(output_path.read_text())
+        return reply["result"]
 
     def sites(self) -> list[str]:
-        """The names of the job's sites, sorted (starts the job if it hasn't started yet)."""
-        if self._sites is None:
-            reply = self._request({"sites": True})
-            if "error" in reply:
-                raise RuntimeError(f"Flare job: {reply['error']}")
-            self._sites = list(reply["sites"])
-        return list(self._sites)
+        """The names of the job's sites (starts the job if it hasn't started yet)."""
+        reply = self._request({"sites": True})
+        if "error" in reply:
+            raise RuntimeError(f"Flare job: {reply['error']}")
+        return reply["sites"]
 
     def close(self, timeout: float = 300) -> None:
         try:
@@ -167,7 +157,6 @@ class ServedJobScript:
             self.proc.kill()
             self.proc.wait()
         self.replies.close()
-        self._tmp.cleanup()
 
     def __enter__(self):
         return self

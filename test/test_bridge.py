@@ -16,7 +16,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import onion
 from onion.bridge import Bridge, bridge_from_env
 from onion.bridge.flare import FlareBridge, ServedJobScript
 from onion.bridge.v6 import V6Bridge
@@ -50,7 +49,7 @@ for line in sys.stdin:
         replies.write(json.dumps({"ok": True, "sites": sites}) + "\\n")
         replies.flush()
         continue
-    envelope = Envelope.load(request["envelope"])
+    envelope = Envelope.from_dict(request["envelope"])
     if os.environ.get("FAKE_JOB_LOG"):
         with open(os.environ["FAKE_JOB_LOG"], "a") as fp:
             fp.write(json.dumps({**envelope.to_dict(), "job": os.getpid()}) + "\\n")
@@ -58,8 +57,7 @@ for line in sys.stdin:
         fn = getattr(importlib.import_module(envelope.package), envelope.method)
         targets = envelope.sites or sites
         result = {"results": [fn(*envelope.args, **envelope.kwargs) for _ in targets], "sites": targets}
-        open(request["output"], "w").write(json.dumps(result))
-        reply = {"ok": True}
+        reply = {"ok": True, "result": result}
     except Exception as e:
         reply = {"error": f"site-1: {type(e).__name__}: {e}"}
     replies.write(json.dumps(reply) + "\\n")
@@ -262,7 +260,6 @@ def test_sub_central():
         AlgorithmClient.request = original
     assert requests == ["collaboration/3", "task/99"], requests
 
-    expect(TypeError, lambda: onion.sub_central("central"))  # not a function
     assert merge({"config": {"a": 1, "b": 2}, "x": 1}, {"config": {"b": 3}}) == {"config": {"a": 1, "b": 3}, "x": 1}
     print("sub-central (stand-in client): ok", flush=True)
 

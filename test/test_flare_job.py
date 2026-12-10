@@ -38,7 +38,7 @@ def main():
 
         t0 = time.monotonic()
         with ServedJobScript([sys.executable, str(JOB_SCRIPT)], len(SITES), ["--env", "sim"]) as served:
-            assert served.sites() == SITES, served.sites()
+            assert sorted(served.sites()) == SITES, served.sites()
             times = []
             for i in range(3):
                 t = time.monotonic()

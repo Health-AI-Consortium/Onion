@@ -1,13 +1,13 @@
 """One Flare job for all rounds of a bridge call (archive/PLAN.md phase 8).
 
 A bridge call (e.g. a sub-central's) can run several rounds. The bridge starts the job
-script once per call (:class:`onion.bridge.flare.FlareBridge.rounds`), which starts one
+script once per call (:class:`onion.bridge.flare.FlareBridge`), which starts one
 *served* Onion job (:class:`~onion.flare.controller.OnionController`) and relays:
 
-- requests: JSON lines on stdin, ``{"envelope": <file>, "output": <file>}`` (run one
-  round), or ``{"sites": true}`` (the job's sites);
-- replies: JSON lines on ``--reply_fd``, ``{"ok": true}`` (the round's result is in
-  the output file), ``{"ok": true, "sites": [...]}``, or ``{"error": "..."}`` (that
+- requests: JSON lines on stdin, ``{"envelope": {...}}`` (run one round), or
+  ``{"sites": true}`` (the job's sites);
+- replies: JSON lines on ``--reply_fd``, ``{"ok": true, "result": {...}}`` (the
+  round's result), ``{"ok": true, "sites": [...]}``, or ``{"error": "..."}`` (that
   request failed; the job keeps serving).
 
 The job starts at the first request.
@@ -34,6 +34,19 @@ from onion.flare.recipe import OnionRecipe
 from onion.protocol import Envelope
 
 ACTIVE = ("SUBMITTED", "APPROVED", "DISPATCHED", "RUNNING")
+
+
+def default_username(startup_kit: str) -> str:
+    """A Flare admin kit's directory is named after its user, e.g. ``lead@nvidia.com``."""
+    name = Path(startup_kit).resolve().name
+    return name if "@" in name else "admin@nvidia.com"
+
+
+def bridge_result(output: dict) -> dict:
+    """A round's controller output as its result for the bridge (or ``RuntimeError``)."""
+    if output["errors"]:
+        raise RuntimeError("; ".join(f"{k}: {v}" for k, v in output["errors"].items()))
+    return {"results": output["results"], "sites": output["sites"]}
 
 
 class SimServedJob:
@@ -97,8 +110,6 @@ class ProdServedJob:
     def __init__(self, n_clients: int, startup_kit: str, username: str | None = None, timeout: int = 0,
                  idle_timeout: int = 600, name: str = "onion-served", poll: float = 0.5):
         from nvflare.fuel.flare_api.flare_api import new_secure_session
-
-        from onion.flare.job import default_username
 
         self.n_clients = n_clients
         self.startup_kit = startup_kit
@@ -166,8 +177,6 @@ class ProdServedJob:
 
 def serve(job, requests: IO[str], replies: IO[str]) -> int:
     """Relay requests to ``job`` until EOF (see the module docs); returns the exit status."""
-    from onion.flare.job import bridge_result
-
     started, start_error, served = False, None, 0
     try:
         for line in requests:
@@ -187,9 +196,8 @@ def serve(job, requests: IO[str], replies: IO[str]) -> int:
                 if request.get("sites"):
                     reply = {"ok": True, "sites": job.sites()}
                 else:
-                    result = bridge_result(job.run(Envelope.load(request["envelope"])))
-                    Path(request["output"]).write_text(json.dumps(result))
-                    reply = {"ok": True}
+                    result = bridge_result(job.run(Envelope.from_dict(request["envelope"])))
+                    reply = {"ok": True, "result": result}
                     served += 1
             except Exception as e:
                 reply = {"error": f"{type(e).__name__}: {e}"}
