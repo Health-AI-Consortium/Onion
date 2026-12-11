@@ -37,7 +37,7 @@ whatever the Flare client can)::
     {
       "runner": "python",
       "python": "/path/to/venv/bin/python",      # interpreter with vantage6-algorithm-tools + the algorithm
-      "allowed_packages": ["examples.mnist"],      # required
+      "allowed_packages": ["onion_mnist"],      # required
       "databases": [{"label": "default", "uri": "/data/mnist.csv", "type": "csv"}],
       "env": {"DATA_PATH": "/data/mnist"}          # extra environment variables for the algorithm
     }
@@ -107,7 +107,7 @@ class SiteConfig:
             raise ValueError('runner "docker" needs allowed_images, e.g. ["harbor.example.org/onion/mnist"] '
                              '(the format of a vantage6 node\'s allowed_algorithms; [".*"] allows any image)')
         if self.runner == "python" and self.allowed_packages is None:
-            raise ValueError('runner "python" needs allowed_packages, e.g. ["examples.mnist"] '
+            raise ValueError('runner "python" needs allowed_packages, e.g. ["onion_mnist"] '
                              '([".*"] allows any package)')
         if self.allowed_images is not None:
             validate(self.allowed_images, "allowed_images")

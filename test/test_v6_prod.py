@@ -8,7 +8,7 @@ What has to exist (set up by hand):
 
 - An image with ``PKG_NAME=examples.echo``, pushed where both servers' nodes can pull
   it: build the base image (``docker build -t <base> .``), then
-  ``docker build -f Dockerfile.example --build-arg ONION_BASE=<base> --build-arg PKG_NAME=examples.echo -t <image> .``
+  ``docker build -f test/Dockerfile.echo --build-arg ONION_BASE=<base> -t <image> .``
 - Top server: a collaboration with the bridge org; its node allows the image and has
   the ``ONION_V6_*`` settings in its ``algorithm_env`` (see ``onion.bridge.v6.V6Bridge``),
   pointing at the lower server and collaboration, and can reach the lower server.

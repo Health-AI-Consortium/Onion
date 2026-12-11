@@ -25,7 +25,7 @@ def expect(exc_type, fn):
 
 def python_site(**kwargs) -> SiteConfig:
     """A python-runner site for the example packages."""
-    return SiteConfig(**{"runner": "python", "python": sys.executable, "allowed_packages": ["^examples\\."], **kwargs})
+    return SiteConfig(**{"runner": "python", "python": sys.executable, "allowed_packages": ["examples.echo", "onion_mnist"], **kwargs})
 
 
 def test_echo_and_env():
@@ -45,7 +45,7 @@ def test_data_decorator():
 
 
 def test_errors():
-    site = python_site(allowed_packages=["examples.mnist"])
+    site = python_site(allowed_packages=["onion_mnist"])
     expect(PermissionError, lambda: run_envelope(Envelope(method="echo", package="examples.echo"), site))
     expect(ValueError, lambda: run_envelope(Envelope(method="echo", image="some/image"), site))
     err = expect(RuntimeError, lambda: run_envelope(Envelope(method="nope", package="examples.echo"), python_site()))
@@ -60,7 +60,7 @@ def test_opt_in():
     e = expect(ValueError, lambda: SiteConfig(runner="python"))  # python without allowed_packages
     assert "allowed_packages" in str(e), e
     expect(ValueError, lambda: python_site(allowed_packages=["*"]))  # not a valid regex
-    for allowed in ([], ["examples.mnist"], ["^examples\\.m"]):
+    for allowed in ([], ["onion_mnist"], ["^onion_m"]):
         expect(PermissionError, lambda: python_site(allowed_packages=allowed).check_allowed("examples.echo"))
     for allowed in ([".*"], ["examples.echo"], ["^examples\\.(echo|mnist)$"]):
         python_site(allowed_packages=allowed).check_allowed("examples.echo")
@@ -77,7 +77,7 @@ def test_opt_in():
 def test_site_config_file():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "sites.json"
-        python = {"runner": "python", "allowed_packages": ["examples.mnist"]}
+        python = {"runner": "python", "allowed_packages": ["onion_mnist"]}
         path.write_text(json.dumps({"sites": {
             "site-1": {**python, "env": {"DATA_PATH": "/d1"}},
             "site-2": {"allowed_images": ["img"], "databases": [{"label": "x", "uri": "/x.csv"}]},
@@ -95,7 +95,7 @@ def test_mnist_local():
     partition = PARTITIONS / "partition_0"
     env = {"DATA_PATH": str(partition)} if partition.exists() else {}
     site = python_site(env=env)
-    envelope = Envelope(method="local", package="examples.mnist",
+    envelope = Envelope(method="local", package="onion_mnist",
                         kwargs={"config": {"seed": 7, "max_samples": 500}})
     result = run_envelope(envelope, site)
     assert result["sample_size"] == 500 and "model_weights" in result, result.keys()

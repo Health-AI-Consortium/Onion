@@ -1,4 +1,4 @@
-"""One Flare job for all rounds of a bridge call (archive/PLAN.md phase 8).
+"""One Flare job for all rounds of a bridge call (archive/HISTORY.md, part 2, phase 8).
 
 A bridge call (e.g. a sub-central's) can run several rounds. The bridge starts the job
 script once per call (:class:`onion.bridge.flare.FlareBridge`), which starts one

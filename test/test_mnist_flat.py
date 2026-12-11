@@ -1,4 +1,5 @@
-"""Acceptance test, part 1: the MNIST example runs unmodified on a flat (mocked) v6 network.
+"""Acceptance test, part 1: the MNIST example runs on a flat (mocked) v6 network
+as a plain vantage6 algorithm (its ``@onion.sub_central`` does nothing there).
 
 Run from the repo root: python -m test.test_mnist_flat
 """
@@ -14,7 +15,7 @@ CONFIG = {
 
 
 def main():
-    client = MockClient(mock_datasets(N_ORGS), "examples.mnist")
+    client = MockClient(mock_datasets(N_ORGS), "onion_mnist")
     task = client.task.create(
         input_={"method": "central", "kwargs": {"config": CONFIG}},
         organizations=[0],

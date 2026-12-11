@@ -4,7 +4,7 @@ The Onion base image (the repo's ``Dockerfile``) has it as its ``CMD``::
 
     CMD ["python", "-m", "onion.v6.entrypoint"]
 
-so an algorithm image built ``FROM`` it (``Dockerfile.example``) only sets ``PKG_NAME``.
+so an algorithm image built ``FROM`` it (``examples/mnist/Dockerfile``) only sets ``PKG_NAME``.
 
 What it does depends on the node:
 

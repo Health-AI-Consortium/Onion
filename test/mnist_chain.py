@@ -10,7 +10,7 @@ REGULAR_ORG, BRIDGE_ORG = 0, 1
 MAX_SAMPLES = 1000
 
 
-def run_central(bridges: dict[int, Bridge], num_rounds: int, package: str = "examples.mnist_sub_central") -> dict:
+def run_central(bridges: dict[int, Bridge], num_rounds: int, package: str = "onion_mnist") -> dict:
     """The example's ``central`` on a mocked top layer: org 0 regular, each org in
     ``bridges`` a bridge org (``bridges[org](envelope)`` gives its result). The bridge
     orgs can be of different kinds (e.g. one v6, one Flare): each is its own node."""

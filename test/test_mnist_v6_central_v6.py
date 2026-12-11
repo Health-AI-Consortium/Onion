@@ -1,11 +1,11 @@
 """Full chain, all vantage6: v6 central → v6 local + bridge org → lower v6 server → its orgs.
 
-    user task ──> examples.mnist.central (top layer, mocked v6)
-                    ├─ org 0: examples.mnist.local      (regular v6 node)
-                    └─ org 1: bridge node: examples.mnist.central as sub-central
+    user task ──> onion_mnist.central (top layer, mocked v6)
+                    ├─ org 0: onion_mnist.local      (regular v6 node)
+                    └─ org 1: bridge node: onion_mnist.central as sub-central
                                 └─ each round ──> task on the lower v6 server (V6Network)
-                                                    ├─ org-c: examples.mnist.local
-                                                    └─ org-d: examples.mnist.local
+                                                    ├─ org-c: onion_mnist.local
+                                                    └─ org-d: onion_mnist.local
 
 Everything is mocked and runs in this process: the top layer is ``MockClient``; the
 bridge org runs the sub-central with a ``V6Bridge`` on a ``FakeUserClient`` (the lower
@@ -34,7 +34,7 @@ def lower_env() -> dict[int, dict[str, str]]:
 
 
 def test_v6_bridge_sub_central():
-    lower = FakeUserClient("examples.mnist_sub_central", LOWER_ORGS, COLLABORATION, lower_env())
+    lower = FakeUserClient("onion_mnist", LOWER_ORGS, COLLABORATION, lower_env())
     calls = []
 
     def bridge(envelope: Envelope):

@@ -1,16 +1,16 @@
 """Full chain with two kinds of sub-network side by side: one v6 top layer over a regular
 org, a v6 bridge org and a Flare bridge org.
 
-    user task ──> examples.mnist.central (top layer, mocked v6)
-                    ├─ org 0: examples.mnist.local      (regular v6 node)
-                    ├─ org 1: v6 bridge node: examples.mnist.central as sub-central
+    user task ──> onion_mnist.central (top layer, mocked v6)
+                    ├─ org 0: onion_mnist.local      (regular v6 node)
+                    ├─ org 1: v6 bridge node: onion_mnist.central as sub-central
                     │           └─ each round ──> task on the lower v6 server (V6Network)
-                    │                               ├─ org-c: examples.mnist.local
-                    │                               └─ org-d: examples.mnist.local
-                    └─ org 2: Flare bridge node: examples.mnist.central as sub-central
+                    │                               ├─ org-c: onion_mnist.local
+                    │                               └─ org-d: onion_mnist.local
+                    └─ org 2: Flare bridge node: onion_mnist.central as sub-central
                                 └─ each round ──> OnionController (Flare SimEnv)
-                                                    ├─ site-1: examples.mnist.local
-                                                    └─ site-2: examples.mnist.local
+                                                    ├─ site-1: onion_mnist.local
+                                                    └─ site-2: onion_mnist.local
 
 The kind of bridge is a node's own setting (``onion.bridge.bridge_from_env`` reads that
 node's env), so one collaboration can have bridge orgs of different kinds; only a single
@@ -75,7 +75,7 @@ def test_mixed_walk():
 
 def run_mnist(flare_bridge) -> dict:
     """MNIST: the top-level central over org 0, the v6 bridge org and the Flare bridge org."""
-    package = "examples.mnist_sub_central"
+    package = "onion_mnist"
     lower = FakeUserClient(package, LOWER_ORGS, COLLABORATION, lower_env())
     v6_calls, flare_calls = [], []
 
@@ -96,7 +96,7 @@ def run_mnist(flare_bridge) -> dict:
 
 def test_mixed_mnist_fast():
     network = InProcessBridge(FLARE_SITES)
-    run_mnist(in_process_bridge("examples.mnist_sub_central", network))
+    run_mnist(in_process_bridge("onion_mnist", network))
     assert len(network.envelopes) == 4, len(network.envelopes)
     print("mixed sub-networks (MNIST, v6 + in-process): ok", flush=True)
 

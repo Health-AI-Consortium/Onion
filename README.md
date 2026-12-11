@@ -50,9 +50,9 @@ Training runs as a loop of tasks across the layers:
 
 The Onion-specific code in the user's algorithm is one decorator,
 `@onion.sub_central(central)` on `local`, plus an image built `FROM` the Onion base image
-(see `Dockerfile.example`). See
-[`PLAN.md`](PLAN.md) for the current plan, and [`archive/PLAN.md`](archive/PLAN.md) for
-the earlier design and phases.
+(see `examples/mnist/Dockerfile`). See
+[`TODO.md`](TODO.md) for the open items, and [`archive/HISTORY.md`](archive/HISTORY.md)
+for the earlier plans, reviews and phases.
 
 ## Current status
 
@@ -60,10 +60,12 @@ Onion is in **early development**, currently focused on **vantage6 (v4.x) on top
 NVIDIA FLARE**. For testing the layering on vantage6 infrastructure alone, the network
 below a bridge can also be **another vantage6 network** (v6 → v6):
 
-- `examples/mnist`: a plain vantage6 algorithm (FedAvg on a small PyTorch CNN on MNIST),
-  free of Onion-specific code. Runs on a flat (mocked) vantage6 network.
-  `examples/mnist_sub_central` is the same algorithm with the one decorator it needs
-  below a bridge.
+- `examples/mnist`: the MNIST example (FedAvg on a small PyTorch CNN), laid out as a
+  user's own algorithm project: package `onion_mnist` with its own `pyproject.toml`,
+  `uv.lock` and `Dockerfile` (`FROM` the Onion base image). Its only Onion-specific
+  code is `@onion.sub_central(central)` on `local`, so one image serves every role:
+  regular nodes, bridge nodes and Flare sites. On a flat vantage6 network it is a plain
+  vantage6 algorithm.
 - `onion.protocol`: the envelope format passed between layers.
 - `onion.v6.entrypoint`: replaces `wrap_algorithm()` in the algorithm image. On a bridge
   node it runs the method's sub-central, with each of its rounds on the lower network.
@@ -131,8 +133,8 @@ its own sub-network underneath).
 
 | Path | Description |
 | --- | --- |
-| `PLAN.md` | Plan for the next phases (with progress). |
-| `archive/` | Earlier design plan (`PLAN.md`) and the concern review it led to. |
+| `TODO.md` | Open items: backlog, cleanup, hardening. |
+| `archive/HISTORY.md` | The earlier plans, reviews and status notes, merged. |
 | `onion/protocol.py` | `Envelope`: the function call (one round) a bridge sends to the network below. |
 | `onion/v6/entrypoint.py` | Entrypoint for algorithm images (replaces `wrap_algorithm()`): runs sub-centrals on bridge nodes. |
 | `onion/bridge/base.py` | `Bridge`: base class of every bridge, the network below as `BridgeClient` calls it (`run`, `sites`, `close`); one session per bridge call, opened at the first round. |
@@ -147,17 +149,15 @@ its own sub-network underneath).
 | `onion/flare/recipe.py` | `OnionRecipe`: the Flare job (controller + executor). |
 | `onion/flare/job.py` | The bridge's job script: one Flare job per bridge call, in the simulator or on a deployment (`--env prod`); envelopes on stdin, one round each. |
 | `onion/flare/serve.py` | Runs that served Flare job and relays the bridge's envelopes to it (simulator or deployment). |
-| `examples/mnist/` | The MNIST example algorithm (`central`, `local`, model, training, data loading). |
-| `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, `walk` with a sub-central) for testing the plumbing. |
-| `examples/mnist_sub_central/` | The MNIST example with a sub-central: `local` marked `@onion.sub_central(central)` (2 rounds of the example's own FedAvg on the bridge node). |
+| `examples/mnist/` | The MNIST example as a standalone algorithm project (package `onion_mnist`: `central`, `local` with its sub-central, model, training, data loading), with its own `pyproject.toml`, `uv.lock` and `Dockerfile`; the template for your own. |
+| `examples/echo/` | Tiny v6 algorithm (`echo`, `@data`-based `describe`, `walk` with a sub-central) for testing the plumbing (image: `test/Dockerfile.echo`). |
 | `onion/sub_central.py` | `@onion.sub_central`. |
 | `onion/v6/sub_central.py` | Runs a sub-central on a bridge node with `BridgeClient`, an `AlgorithmClient` whose organizations are the sites below (`task.create` = one round on them). |
 | `experiments/flare_top/` | Earlier Flare-on-top experiment; unmaintained. |
 | `main.py` | Runs the example's `central` on a real vantage6 server (reads `credentials.py`). |
 | `Dockerfile` | Onion base image (based on `algorithm-base:4.15`): Onion, its entrypoint, the vantage6 client, the nvflare venv and uv. No algorithm. |
-| `Dockerfile.example` | Algorithm image on the base image, for `examples.mnist` (`PKG_NAME` selects the package); the template for your own. |
 | `test/` | Tests (see below), plus MNIST download and partitioning utilities in `test/test_data/`. |
-| `.github/workflows/github_actions.yaml` | CI: lint, tests, and Docker image build/push on release tags. |
+| `.github/workflows/github_actions.yaml` | CI: lint, tests, and Docker image build/push, one tag prefix per image (`base/v*`, `mnist/v*`, `dev`). |
 
 ## Getting started
 
@@ -177,8 +177,8 @@ cd Onion
 uv sync --group vantage6 --group dev --extra examples
 ```
 
-The `examples` extra (`onion[examples]`: torch, kagglehub) is only needed for the MNIST
-examples and their tests.
+The `examples` extra (`onion[examples]`: the MNIST example `onion_mnist` from
+`examples/mnist`, installed editable, and kagglehub) is only needed for the MNIST tests.
 
 vantage6 and nvflare have conflicting dependencies, so they live in separate
 environments: `.venv` (vantage6) and `.venv-nvf` (nvflare). Create the latter with
@@ -243,20 +243,28 @@ The algorithm is deployed as a standard Vantage6 algorithm, in two images:
 
 - the **base image** (`Dockerfile`): Vantage6's `algorithm-base` plus Onion, with the
   Onion entrypoint (`python -m onion.v6.entrypoint`) as its `CMD`;
-- the **algorithm image** (`Dockerfile.example`), `FROM` the base image: the algorithm's
-  dependencies and package, and `PKG_NAME`, the package the entrypoint runs like
-  `wrap_algorithm()` does (here `examples.mnist`).
+- the **algorithm image** (`examples/mnist/Dockerfile`, build context `examples/mnist`),
+  `FROM` the base image: the algorithm's locked dependencies and package, and
+  `PKG_NAME`, the package the entrypoint runs like `wrap_algorithm()` does (here
+  `onion_mnist`).
 
 ```bash
 docker build -t onion-base:dev .
-docker build -f Dockerfile.example --build-arg ONION_BASE=onion-base:dev \
-  --build-arg PKG_NAME=examples.mnist -t onion-mnist:dev .
+docker build --build-arg ONION_BASE=onion-base:dev -t onion-mnist:dev examples/mnist
 ```
 
-CI builds both and pushes them to GitHub Container Registry when you create a release
-tag (`release/vX.Y.Z`, or `dev`): the base image as `ghcr.io/<repo>/base`, the MNIST
-image as `ghcr.io/<repo>`. You then point a Vantage6 algorithm configuration at the
-algorithm image.
+CI builds and pushes them to GitHub Container Registry, one tag prefix per image:
+
+| Tag | Builds | Pushed as |
+| --- | --- | --- |
+| `base/vX.Y.Z` | `Dockerfile` | `ghcr.io/<repo>/base:X.Y.Z` and `:latest` |
+| `mnist/vX.Y.Z` | `examples/mnist/Dockerfile`, `FROM` the base version it pins (`ONION_BASE`) | `ghcr.io/<repo>/mnist:X.Y.Z` and `:latest` |
+| `dev` | both, the example `FROM` `base:dev` | `ghcr.io/<repo>/base:dev`, `ghcr.io/<repo>/mnist:dev` |
+
+To release a new base and use it in the example: tag `base/vX.Y.Z`, set `ONION_BASE`
+in `examples/mnist/Dockerfile` to that version, then tag `mnist/vA.B.C`. You then
+point a vantage6 algorithm configuration at the algorithm image (and allow it on the
+nodes and Flare sites, preferably by digest).
 
 The base image also contains a second venv with nvflare (`/opt/onion-nvf`, built from the
 locked `nvflare` dependency group). It's only used on a **bridge node**: a vantage6 node
@@ -264,8 +272,7 @@ whose algorithms get `ONION_FLARE_STARTUP_KIT` (path to a Flare admin startup ki
 the container) or, for testing, `ONION_FLARE_ENV=sim` + `ONION_FLARE_N_CLIENTS`. See
 `onion/bridge/flare.py` (`FlareBridge`) for all settings. Exact multi-node deployment
 steps will be documented once the deployment flow is finalized; open points are in
-`PLAN.md` (the backlog, e.g. P2: a real deployment run) and
-`archive/concern_review_response.md`.
+`TODO.md` (the backlog, e.g. P2: a real deployment run).
 
 ### v6 bridge node
 

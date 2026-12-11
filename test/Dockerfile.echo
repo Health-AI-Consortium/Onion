@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1.4
+# Test image: the echo algorithm (examples.echo) on the Onion base image. It needs
+# nothing beyond the base image, so the package is only copied in. Build context: the
+# repo root.
+#
+#   docker build -f test/Dockerfile.echo --build-arg ONION_BASE=onion-base:dev -t onion-echo:dev .
+ARG ONION_BASE=onion-base:dev
+FROM ${ONION_BASE}
+
+WORKDIR /app
+COPY examples/__init__.py ./examples/__init__.py
+COPY examples/echo ./examples/echo
+ENV PYTHONPATH=/app \
+    PKG_NAME=examples.echo
+RUN python -c "import examples.echo"

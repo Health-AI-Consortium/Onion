@@ -49,5 +49,5 @@ repos:
 
   # The build-and-push job's build steps can be mirrored locally:
   #   docker build -t onion-ci-smoke-base .
-  #   docker build -f Dockerfile.example --build-arg ONION_BASE=onion-ci-smoke-base -t onion-ci-smoke .
+  #   docker build --build-arg ONION_BASE=onion-ci-smoke-base -t onion-ci-smoke examples/mnist
   # (the push itself needs GITHUB_TOKEN and only runs on tag pushes)

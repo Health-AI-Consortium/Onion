@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
 # Onion base image: vantage6's algorithm-base plus Onion, its entrypoint, the vantage6
 # client and the nvflare venv for Flare bridge nodes. No algorithm in it: build your
-# algorithm's image FROM this one (see Dockerfile.example).
+# algorithm's image FROM this one (see examples/mnist/Dockerfile).
 FROM ghcr.io/vantage6/infrastructure/algorithm-base:4.15
 
 # uv for every install below, and for the algorithm images built on this one. System

@@ -31,7 +31,7 @@ def main():
         data_paths = {site: str(PARTITIONS / f"partition_{i}") for i, site in enumerate(SITES)}
         site_config = tmp / "sites.json"
         site_config.write_text(json.dumps({"sites": {
-            site: {"runner": "python", "python": V6_PYTHON, "allowed_packages": ["examples.echo", "examples.mnist"],
+            site: {"runner": "python", "python": V6_PYTHON, "allowed_packages": ["examples.echo", "onion_mnist"],
                    "env": {"DATA_PATH": data_paths[site]}} for site in SITES
         }}))
         os.environ["ONION_SITE_CONFIG"] = str(site_config)
@@ -66,7 +66,7 @@ def main():
                 assert "site-9" in str(e) and "not sites of this job" in str(e), e
                 print("unknown site: refused", flush=True)
 
-            out = served.run(Envelope(method="local", package="examples.mnist",
+            out = served.run(Envelope(method="local", package="onion_mnist",
                                       kwargs={"config": {"seed": 7, "max_samples": 1000}}))
             accs = [r["metrics"]["test_accuracy"] for r in out["results"]]
             assert len(accs) == 2 and accs[0] != accs[1], accs  # different partitions, different results

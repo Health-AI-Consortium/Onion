@@ -115,7 +115,7 @@ def test_entrypoint():
         # bridge node: a method without a sub-central fails, before any job starts. Also a
         # @algorithm_client one: a bridge node only bridges.
         for package, bad_input in (("examples.echo", input_),
-                                   ("examples.mnist", {"method": "central", "kwargs": {"config": {}}})):
+                                   ("onion_mnist", {"method": "central", "kwargs": {"config": {}}})):
             run = run_as_node(package, bad_input, bridge_env, token=token)
             assert run.returncode != 0 and run.output is None, run.returncode
             assert "has no @onion.sub_central" in run.log, run.log

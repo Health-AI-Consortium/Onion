@@ -145,7 +145,7 @@ def test_central(poc: Poc):
     assert result["sample_size"] == 3 * MAX_SAMPLES, result["sample_size"]
     assert len(poc.jobs()) == n_jobs + 3, poc.jobs()  # one Flare job per top-level round
     final = result["metrics"]["round 2"]
-    print(f"central (examples.mnist_sub_central): 3 rounds, 3 Flare jobs, {time.monotonic() - t0:.0f} s; "
+    print(f"central (onion_mnist): 3 rounds, 3 Flare jobs, {time.monotonic() - t0:.0f} s; "
           f"final round clients: {list(final)}", flush=True)
 
 if __name__ == "__main__":
@@ -153,7 +153,7 @@ if __name__ == "__main__":
         tmp = Path(tmp)
         site_config = tmp / "sites.json"
         site_config.write_text(json.dumps({"sites": {
-            site: {"runner": "python", "python": sys.executable, "allowed_packages": ["^examples\\."],
+            site: {"runner": "python", "python": sys.executable, "allowed_packages": ["examples.echo", "onion_mnist"],
                    "env": {"DATA_PATH": str(PARTITIONS / f"partition_{i}"), "ECHO_N": str(2 * i + 1)}}
             for i, site in enumerate(SITES)
         }}))

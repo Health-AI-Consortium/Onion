@@ -1,11 +1,11 @@
 """Full chain: v6 central → v6 local + bridge org → Flare server → Flare clients.
 
-    user task ──> examples.mnist.central (top layer, mocked v6)
-                    ├─ org 0: examples.mnist.local      (regular v6 node)
-                    └─ org 1: bridge node (onion.v6.entrypoint): examples.mnist.central as sub-central
+    user task ──> onion_mnist.central (top layer, mocked v6)
+                    ├─ org 0: onion_mnist.local      (regular v6 node)
+                    └─ org 1: bridge node (onion.v6.entrypoint): onion_mnist.central as sub-central
                                 └─ each round ──> OnionController (Flare server)
-                                                    ├─ site-1: OnionExecutor → examples.mnist.local
-                                                    └─ site-2: OnionExecutor → examples.mnist.local
+                                                    ├─ site-1: OnionExecutor → onion_mnist.local
+                                                    └─ site-2: OnionExecutor → onion_mnist.local
 
 The top layer is mocked v6 (``MockClient``). For its bridge org, the real entrypoint
 runs as a subprocess, set up like a vantage6 bridge node (``onion.v6.mock.node_bridge``):
@@ -14,7 +14,7 @@ Flare simulator (``ONION_FLARE_ENV=sim``). The Flare side is fully generic:
 nothing in it is specific to the MNIST example. Each site (and org 0) trains on its own
 MNIST partition.
 
-The package is ``examples.mnist_sub_central``, whose ``local`` is
+The package is ``onion_mnist``, whose ``local`` is
 ``@onion.sub_central(central)``: the bridge node runs the example's own ``central``
 (2 rounds of FedAvg over the Flare sites, both in one Flare job) and returns one model,
 so the top-level central sees 2 "clients": org 0 and the whole Flare network. Every
@@ -66,7 +66,7 @@ def site_config(i: int, docker: bool) -> dict:
     if docker:
         return {"runner": "docker", "allowed_images": ["onion-mnist"], "docker": {"pull": "never"},
                 "mounts": {partition: "/mnt/mnist"}, "env": {"DATA_PATH": "/mnt/mnist"}}
-    return {"runner": "python", "python": sys.executable, "allowed_packages": ["^examples\\."],
+    return {"runner": "python", "python": sys.executable, "allowed_packages": ["examples.echo", "onion_mnist"],
             "env": {"DATA_PATH": partition}}
 
 

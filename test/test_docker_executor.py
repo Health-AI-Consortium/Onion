@@ -1,8 +1,8 @@
 """OnionExecutor's docker runner: v6 images run unmodified, as a v6 node runs them.
 
-Needs docker. Builds the base image (``Dockerfile``) as ``onion-base:dev``, then
-``Dockerfile.example`` on it as ``onion-echo:dev`` (PKG_NAME=examples.echo) and
-``onion-mnist:dev`` (cached after the first time); ``--no-build`` skips that.
+Needs docker. Builds the base image (``Dockerfile``) as ``onion-base:dev``, then on it
+``onion-echo:dev`` (``test/Dockerfile.echo``) and ``onion-mnist:dev``
+(``examples/mnist/Dockerfile``), cached after the first time; ``--no-build`` skips that.
 
 Run from the repo root (vantage6 env): python -m test.test_docker_executor
 """
@@ -21,13 +21,12 @@ BASE_IMAGE, ECHO_IMAGE, MNIST_IMAGE = "onion-base:dev", "onion-echo:dev", "onion
 
 
 def build_images():
-    def build(*args):
-        subprocess.run(["docker", "build", "-q", *args, "."], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    def build(*args, context="."):
+        subprocess.run(["docker", "build", "-q", *args, context], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
     build("-t", BASE_IMAGE)
-    for image, package in ((MNIST_IMAGE, "examples.mnist"), (ECHO_IMAGE, "examples.echo")):
-        build("-f", "Dockerfile.example", "--build-arg", f"ONION_BASE={BASE_IMAGE}",
-              "--build-arg", f"PKG_NAME={package}", "-t", image)
+    build("-f", "test/Dockerfile.echo", "--build-arg", f"ONION_BASE={BASE_IMAGE}", "-t", ECHO_IMAGE)
+    build("--build-arg", f"ONION_BASE={BASE_IMAGE}", "-t", MNIST_IMAGE, context="examples/mnist")
 
 
 def expect(exc_type, fn):

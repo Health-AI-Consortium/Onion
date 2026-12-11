@@ -4,7 +4,7 @@ from onion.protocol import PROTOCOL_VERSION, Envelope
 
 def test_roundtrip_v6_input():
     input_ = {"method": "local", "kwargs": {"config": {"a": 1}, "model_weights": None}}
-    env = Envelope.from_v6_input(input_, image="img:dev", package="examples.mnist")
+    env = Envelope.from_v6_input(input_, image="img:dev", package="onion_mnist")
     assert env.to_v6_input() == {"method": "local", "args": [], "kwargs": input_["kwargs"]}
     assert Envelope.from_dict(env.to_dict()) == env
     assert env.to_dict()["version"] == PROTOCOL_VERSION == 3

@@ -1,11 +1,17 @@
 name: Vantage6 Algorithm CI
 
+# Images are built from tags, one tag prefix per image:
+#   base/vX.Y.Z   the Onion base image (Dockerfile)        -> ghcr.io/<repo>/base:X.Y.Z, :latest
+#   mnist/vX.Y.Z  the MNIST example (examples/mnist)       -> ghcr.io/<repo>/mnist:X.Y.Z, :latest
+#                 (FROM the base version its Dockerfile pins)
+#   dev           both: base:dev, then mnist:dev FROM base:dev
 on:
   push:
     branches:
       - main
     tags:
-      - 'release/v*.*.*'
+      - 'base/v*.*.*'
+      - 'mnist/v*.*.*'
       - 'dev'
   pull_request:
     branches:
@@ -16,7 +22,6 @@ env:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   lint-and-test:
@@ -40,6 +45,10 @@ jobs:
       # CPU wheels via the pytorch-cpu index configured in pyproject.toml.
       - name: Install dependencies
         run: uv sync --frozen --group vantage6 --group dev --extra examples
+
+      # examples/mnist is its own project, with its own lock (used for its image)
+      - name: Check the MNIST example's lock
+        run: uv lock --locked --project examples/mnist
 
       - name: Lint with flake8
         run: |
@@ -70,27 +79,32 @@ jobs:
           uv run python -m test.test_mnist_v6_central_v6
           uv run python -m test.test_mnist_v6_central_mixed --fast
 
-  build-and-push:
-    name: Build and Push Docker Image
-    if: startsWith(github.ref, 'refs/tags/release/v') || github.ref == 'refs/tags/dev'
+  build-base:
+    name: Build and push the Onion base image
+    if: startsWith(github.ref, 'refs/tags/base/v') || github.ref == 'refs/tags/dev'
+    needs: lint-and-test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
-      - name: Extract tag name
-        id: extract_tag
+      - name: Image tags
+        id: tags
         run: |
-          RAW_TAG="${GITHUB_REF#refs/tags/}"
-          RELEASE_TAG="${RAW_TAG#release/}"
-          SAFE_TAG="${RAW_TAG//\//-}"
-          echo "raw_tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "safe_tag=${SAFE_TAG}" >> "$GITHUB_OUTPUT"
-
-      - name: Downcase REPO name
-        run: echo "REPO=${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
+          REPO="${GITHUB_REPOSITORY,,}"
+          if [[ "$GITHUB_REF" == refs/tags/base/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/base/v}"
+            TAGS="latest $VERSION"
+          else
+            TAGS="dev"
+          fi
+          {
+            echo "tags<<EOF"; for t in $TAGS; do echo "${REGISTRY}/${REPO}/base:$t"; done; echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Log in to the Container registry
         uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
@@ -99,37 +113,60 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Two images: the Onion base image (Dockerfile) as ghcr.io/<repo>/base, then the
-      # MNIST example on it (Dockerfile.example) as ghcr.io/<repo>, built against the
-      # base just pushed.
-      - name: Set image tags
-        id: tags
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/release/v* ]]; then
-            TAGS="latest ${{ steps.extract_tag.outputs.release_tag }}"
-          else
-            TAGS="dev"
-          fi
-          FIRST="${TAGS##* }"
-          {
-            echo "base<<EOF"; for t in $TAGS; do echo "${REGISTRY}/${REPO}/base:$t"; done; echo "EOF"
-            echo "example<<EOF"; for t in $TAGS; do echo "${REGISTRY}/${REPO}:$t"; done; echo "EOF"
-            echo "base_ref=${REGISTRY}/${REPO}/base:${FIRST}"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Build and push base image
+      - name: Build and push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: ./
           file: ./Dockerfile
           push: true
-          tags: ${{ steps.tags.outputs.base }}
+          tags: ${{ steps.tags.outputs.tags }}
 
-      - name: Build and push example image
+  build-mnist:
+    name: Build and push the MNIST example image
+    # after build-base on `dev` (FROM base:dev); on mnist/v* build-base is skipped, which
+    # must not skip this job too
+    if: >-
+      !failure() && !cancelled() &&
+      (startsWith(github.ref, 'refs/tags/mnist/v') || github.ref == 'refs/tags/dev')
+    needs: [lint-and-test, build-base]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Image tags and base image
+        id: tags
+        run: |
+          REPO="${GITHUB_REPOSITORY,,}"
+          if [[ "$GITHUB_REF" == refs/tags/mnist/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/mnist/v}"
+            TAGS="latest $VERSION"
+            BUILD_ARGS=""  # the base version pinned in examples/mnist/Dockerfile
+          else
+            TAGS="dev"
+            BUILD_ARGS="ONION_BASE=${REGISTRY}/${REPO}/base:dev"
+          fi
+          {
+            echo "tags<<EOF"; for t in $TAGS; do echo "${REGISTRY}/${REPO}/mnist:$t"; done; echo "EOF"
+            echo "build_args=${BUILD_ARGS}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
-          context: ./
-          file: ./Dockerfile.example
-          build-args: ONION_BASE=${{ steps.tags.outputs.base_ref }}
+          context: ./examples/mnist
+          file: ./examples/mnist/Dockerfile
+          build-args: ${{ steps.tags.outputs.build_args }}
           push: true
-          tags: ${{ steps.tags.outputs.example }}
+          tags: ${{ steps.tags.outputs.tags }}

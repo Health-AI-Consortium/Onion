@@ -1,7 +1,7 @@
 """Load this node's MNIST data from IDX files.
 
 The directory comes from ``DATA_PATH`` (set per node) and defaults to the full
-dataset in ``test/test_data/MNIST``. Accepts both the original file names
+dataset in the Onion repo's ``test/test_data/MNIST`` (for the tests). Accepts both the original file names
 (``t10k-*``) and the ones written by ``test/test_data/load_MNIST.partition_MNIST``
 (``test-*``).
 """
@@ -11,7 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-DEFAULT_DATA_PATH = Path(__file__).resolve().parents[2] / "test" / "test_data" / "MNIST"
+# the Onion repo root when run from it (in an image there is no such directory: set DATA_PATH)
+DEFAULT_DATA_PATH = Path(__file__).resolve().parent.parent.parent.parent / "test" / "test_data" / "MNIST"
 
 
 def read_idx(path) -> np.ndarray:
