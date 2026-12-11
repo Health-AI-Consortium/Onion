@@ -69,7 +69,9 @@ below a bridge can also be **another vantage6 network** (v6 → v6):
 - `onion.protocol`: the envelope format passed between layers.
 - `onion.v6.entrypoint`: replaces `wrap_algorithm()` in the algorithm image. On a bridge
   node it runs the method's sub-central, with each of its rounds on the lower network.
-  A method without a sub-central fails on a bridge node. Each node's own settings decide
+  An `@algorithm_client` method without one (e.g. the top-level `central`) runs there as
+  on any node, so the bridge node can also host the top layer's central; any other
+  method without a sub-central fails on a bridge node. Each node's own settings decide
   its kind of bridge, so one collaboration can have bridge orgs of different kinds
   (e.g. one to a v6 network and one to a Flare network; `test_mnist_v6_central_mixed`).
   A single node configured as both fails:

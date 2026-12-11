@@ -20,8 +20,9 @@ per site. Organization ids from the top layer mean nothing below, so override th
 organizations). Whatever ``central`` returns is the bridge's result, so it must look
 like what ``local`` returns: the top layer sees the whole lower network as one org.
 
-A bridge node only runs sub-centrals: a function the top layer sends to a bridge org
-must have one. The sub-central sees every site's result, in the bridge container on
+A bridge node has no data, so a function the top layer sends to a bridge org must have
+a sub-central; only ``@algorithm_client`` functions without one (e.g. the top layer's
+own ``central``) run there as on any node. The sub-central sees every site's result, in the bridge container on
 the bridge node; only its return value goes up to the top layer.
 """
 from __future__ import annotations

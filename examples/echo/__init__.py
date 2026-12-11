@@ -8,16 +8,23 @@
   Onion's sub-centrals with numbers that are easy to check: a site with ``ECHO_N=n``
   returns ``{"value": value + n, "n": n}``. Its result also says how many rounds ran
   on how many sites. A non-numeric ``value`` makes the sites fail.
+- ``echo_central``: an ``@algorithm_client`` function (like a top-level ``central``)
+  that only echoes its arguments; it runs as-is on regular and bridge nodes.
 """
 import os
 
-from vantage6.algorithm.tools.decorators import data
+from vantage6.algorithm.tools.decorators import algorithm_client, data
 
 import onion
 
 
 def echo(**kwargs):
     return {"kwargs": kwargs, "data_path": os.environ.get("DATA_PATH")}
+
+
+@algorithm_client
+def echo_central(client, **kwargs):
+    return {"central": True, "kwargs": kwargs}
 
 
 @data(1)

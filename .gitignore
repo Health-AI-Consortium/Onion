@@ -7,6 +7,7 @@ test/API_keys*.txt
 credentials.py
 .venv-nvf/
 *.egg-info/
+*.json
 
 # setuptools build output (e.g. from deploy/nvflare-env/install.sh)
 build/

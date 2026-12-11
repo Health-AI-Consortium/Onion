@@ -4,8 +4,8 @@ The entrypoint runs as a subprocess, set up the way a vantage6 node starts an al
 (``onion.v6.mock.run_as_node``). On the bridge node, a fake job script (run by a fake
 ``ONION_NVFLARE_PYTHON``, same protocol as the real one) stands in for the Flare
 network: it runs each envelope on two pretend sites. The real Flare path is covered by
-``test.test_mnist_v6_central_flare``. A bridge node only runs sub-centrals
-(``onion.sub_central``). Also: the stand-in client, and the protocol between bridge and
+``test.test_mnist_v6_central_flare``. A bridge node runs sub-centrals
+(``onion.sub_central``) and plain ``@algorithm_client`` centrals. Also: the stand-in client, and the protocol between bridge and
 job script (fake script).
 
 Run from the repo root (vantage6 env): python -m test.test_bridge
@@ -112,14 +112,20 @@ def test_entrypoint():
         assert run.returncode == 0, run.log
         assert run.output == {"kwargs": {"weights": [0.5, 1.5]}, "data_path": None}, run.output
 
-        # bridge node: a method without a sub-central fails, before any job starts. Also a
-        # @algorithm_client one: a bridge node only bridges.
-        for package, bad_input in (("examples.echo", input_),
-                                   ("onion_mnist", {"method": "central", "kwargs": {"config": {}}})):
-            run = run_as_node(package, bad_input, bridge_env, token=token)
-            assert run.returncode != 0 and run.output is None, run.returncode
-            assert "has no @onion.sub_central" in run.log, run.log
-            assert jobs() == [], "no job for a method without a sub-central"
+        # bridge node: a method without a sub-central (and not @algorithm_client) fails,
+        # before any job starts: a bridge node has no data
+        run = run_as_node("examples.echo", input_, bridge_env, token=token)
+        assert run.returncode != 0 and run.output is None, run.returncode
+        assert "has no @onion.sub_central" in run.log, run.log
+        assert jobs() == [], "no job for a method without a sub-central"
+
+        # bridge node: an @algorithm_client method without a sub-central (e.g. the top
+        # layer's central) runs as on any node, no job below
+        central_env = {**bridge_env, "HOST": "http://v6", "PORT": "5000", "API_PATH": "/api"}
+        run = run_as_node("examples.echo", {"method": "echo_central", "kwargs": {"x": 1}}, central_env, token=token)
+        assert run.returncode == 0, run.log
+        assert run.output == {"central": True, "kwargs": {"x": 1}}, run.output
+        assert jobs() == [], "no job for a plain central"
 
         # sub-central (examples.echo.walk): walk_central runs on the bridge node, its 2 rounds
         # run below in one job; ECHO_N unset: n=1. FAKE_JOB_LOG reaches the job script

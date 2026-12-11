@@ -16,9 +16,11 @@ What it does depends on the node:
   through this node's bridge (:class:`onion.bridge.Bridge`): a Flare network
   (:class:`onion.bridge.flare.FlareBridge`, with the image's second, nvflare venv; one
   Flare job per bridge call) or a vantage6 network
-  (:class:`onion.bridge.v6.V6Bridge`). Its return value is this run's result. A method
-  without a sub-central fails: a bridge node has no data of its own, and only the
-  user's code decides how its sites' results are combined. The kind of bridge is this
+  (:class:`onion.bridge.v6.V6Bridge`). Its return value is this run's result. An
+  ``@algorithm_client`` method without a sub-central (e.g. the top layer's ``central``)
+  runs as on any node, with ``wrap_algorithm()``, so the bridge node can also host the
+  top-level central. Any other method fails: a bridge node has no data of its own, and
+  only the user's code decides how its sites' results are combined. The kind of bridge is this
   node's own setting, so the bridge orgs of one collaboration can be of different kinds
   (e.g. a v6 one and a Flare one); a single node configured as both kinds fails.
 
@@ -85,14 +87,28 @@ def is_bridge_node() -> bool:
     return bridge_from_env(env) is not None
 
 
+def runs_as_central(package: str, input_data: dict) -> bool:
+    """Whether a bridge node runs this task as a plain ``central`` (``wrap_algorithm()``):
+    an ``@algorithm_client`` method without a sub-central, e.g. the top layer's own
+    ``central``. It needs no data, only the (top-level) server."""
+    import importlib
+
+    from onion.sub_central import sub_central_settings
+
+    fn = getattr(importlib.import_module(package), input_data.get("method") or "", None)
+    return (sub_central_settings(fn) is None
+            and getattr(fn, "wrapped_in_algorithm_client_decorator", False))
+
+
 def main() -> None:
     from vantage6.algorithm.tools.wrap import load_input, wrap_algorithm
 
     package = os.environ.get("PKG_NAME")  # set in the Dockerfile, not encoded
-    if package and is_bridge_node():  # a bridge node only bridges: every task runs a sub-central
+    if package and is_bridge_node():
         input_data = load_input(env("INPUT_FILE"))
-        decode_environ()
-        return run_bridge(package, input_data)
+        if not runs_as_central(package, input_data):  # any other task on a bridge node bridges
+            decode_environ()
+            return run_bridge(package, input_data)
     wrap_algorithm()
 
 

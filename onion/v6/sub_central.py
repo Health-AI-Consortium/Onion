@@ -151,8 +151,8 @@ def sub_central_of(package: str, method: str) -> dict:
     """The :func:`onion.sub_central` settings of ``package.method`` (``ValueError`` if none)."""
     settings = sub_central_settings(getattr(importlib.import_module(package), method, None))
     if settings is None:
-        raise ValueError(f"{package}.{method} has no @onion.sub_central; a bridge node only runs "
-                         "sub-centrals (mark the function the top layer sends to this org, e.g. "
+        raise ValueError(f"{package}.{method} has no @onion.sub_central; on a bridge node, "
+                         "which has no data, only sub-centrals and @algorithm_client functions run (mark the function the top layer sends to this org, e.g. "
                          "local, with @onion.sub_central(central))")
     return settings
 
