@@ -8,7 +8,7 @@
 #
 # The base image brings Onion, vantage6, its entrypoint (the CMD) and uv, set up to
 # install into the system Python. Pin the base version you tested with.
-ARG ONION_BASE=ghcr.io/health-ai-consortium/onion/base:v0.1.1
+ARG ONION_BASE=ghcr.io/health-ai-consortium/onion/base:0.1.1
 FROM ${ONION_BASE}
 
 WORKDIR /app
