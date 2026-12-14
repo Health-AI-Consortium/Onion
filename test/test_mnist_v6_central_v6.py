@@ -42,14 +42,14 @@ def test_v6_bridge_sub_central():
         # the bridge node's image (on a real node: its token's image claim)
         return run_sub_central(envelope.package, envelope.to_v6_input(), V6Bridge.from_client(lower, COLLABORATION), IMAGE)
 
-    result = run_central({BRIDGE_ORG: bridge}, num_rounds=2)
-    assert len(calls) == 2 and len(lower.tasks) == 4, (len(calls), len(lower.tasks))  # 2 rounds per call
+    result = run_central({BRIDGE_ORG: bridge}, num_rounds=2, sub_rounds=3)  # sub_rounds: not the default
+    assert len(calls) == 2 and len(lower.tasks) == 6, (len(calls), len(lower.tasks))  # 3 rounds per call
     assert all(sorted(t["organizations"]) == sorted(LOWER_ORGS) and t["image"] == IMAGE for t in lower.tasks)
     assert all(t["input_"]["method"] == "local" for t in lower.tasks)
-    check_sub_central_result(result, {BRIDGE_ORG: len(LOWER_ORGS)})
+    check_sub_central_result(result, {BRIDGE_ORG: len(LOWER_ORGS)}, sub_rounds=3)
     print(f"v6 central -> bridge node (sub-central) -> lower v6: final round metrics "
           f"{result['metrics']['round 1']['client 0']}, lower network: "
-          f"{result['metrics']['round 1']['client 1']['round 1']}", flush=True)
+          f"{result['metrics']['round 1']['client 1']['round 2']}", flush=True)
 
 
 if __name__ == "__main__":
