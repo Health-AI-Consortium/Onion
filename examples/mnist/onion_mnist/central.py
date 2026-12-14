@@ -1,5 +1,7 @@
 from typing import Any
 
+import torch
+
 from vantage6.algorithm.client import AlgorithmClient
 from vantage6.algorithm.tools.decorators import algorithm_client
 
@@ -19,6 +21,7 @@ def central(client: AlgorithmClient, config: dict, model_weights: dict = None) -
     participating_orgs = config.get("participating_orgs") or [org["id"] for org in client.organization.list()]
 
     if model_weights is None:
+        torch.manual_seed(config.get("seed", 7))  # same initial model in every run
         model_weights = pt_to_dict(base_NN().get_weights())
 
     metrics = {}

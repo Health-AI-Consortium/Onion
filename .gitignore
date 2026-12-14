@@ -8,6 +8,7 @@ credentials.py
 .venv-nvf/
 *.egg-info/
 *.json
+*.png
 
 # setuptools build output (e.g. from deploy/nvflare-env/install.sh)
 build/

@@ -25,22 +25,26 @@ def main(client: Client, input_: dict, collaboration: int, organizations: list):
 
 
 if __name__ == "__main__":
+
     config = {
         "num_rounds": 3,
         "participating_orgs": [2, 3],
         "seed": 7,
+        "sub_rounds": 1
     }
+    flat_config = config
+    flat_config['participating_orgs'] = [4,5,6,7]
 
     client = Client(credentials.server_url, credentials.server_port, credentials.server_api,
                     log_level="debug")
     client.authenticate(credentials.username, credentials.password)
     # client.setup_encryption(credentials.private_key)
 
-    task_input = {"method": "central", "kwargs": {"config": config}}
-    collaboration = 1  # 1 = top level, 2 = flat
+    task_input = {"method": "central", "kwargs": {"config": flat_config}}
+    collaboration = 2  # 1 = top level, 2 = flat
 
     # central runs on one org, which dispatches `local` to the participating orgs
-    results = main(client, task_input, collaboration, config["participating_orgs"][:1])
+    results = main(client, task_input, collaboration, flat_config["participating_orgs"][:1])
 
     with open(f"onion_results_{time.time()}.json", "w") as fp:
         json.dump(results, fp)
